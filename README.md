@@ -57,8 +57,15 @@ The dashboard is a sidebar layout (`app/dashboard/layout.tsx`) with three sectio
 
 - **Upstreams** (`/dashboard/upstreams`) — manage upstreams + servers, import JSON
 - **Websites** (`/dashboard/websites`) — virtual hosts that proxy a domain to an upstream
+- **Templates** (`/dashboard/templates`) — reusable config fragments merged into websites (`lib/templates.ts`)
 - **nginx.conf** (`/dashboard/config`) — the full generated config (upstreams + server blocks)
 - **caddy.conf** (`/dashboard/caddy`) — the same data rendered as a Caddyfile (`lib/caddy.ts`)
+
+A website may select a **template**. At render time the template is applied
+first and the website's own settings override it (template → website). Templates
+carry `server {}` directives, main-`location` directives + headers, and raw
+extra `location` blocks (with a `{{UPSTREAM}}` placeholder); every value is
+validated on import against the same injection-safe rules.
 
 A website maps 1:1 onto an nginx `server { }` block. The settings form covers
 the typical parameters: domain + aliases, HTTP→HTTPS redirect, backend upstream

@@ -34,7 +34,9 @@
           <nav class="flex flex-row gap-1 sm:flex-col">
             <a class="rounded-md px-3 py-2 text-sm font-medium text-mist hover:bg-ink-2 hover:text-paper">Upstreams</a>
             <a class="rounded-md bg-ink-3 px-3 py-2 text-sm font-medium text-amber">Websites</a>
+            <a class="rounded-md px-3 py-2 text-sm font-medium text-mist hover:bg-ink-2 hover:text-paper">Templates</a>
             <a class="rounded-md px-3 py-2 text-sm font-medium text-mist hover:bg-ink-2 hover:text-paper">nginx.conf</a>
+            <a class="rounded-md px-3 py-2 text-sm font-medium text-mist hover:bg-ink-2 hover:text-paper">caddy.conf</a>
           </nav>
         </aside>
         <main class="min-w-0 flex-1 max-w-2xl">
@@ -45,6 +47,7 @@
               <div class="mt-4 space-y-4">
                 <div><span class="lbl">Domain</span><input class="field mt-1.5" value="api.mot.rocinante.systems"></div>
                 <div><span class="lbl">Aliases (one per line)</span><textarea class="field mt-1.5" rows="2"></textarea></div>
+                <div><span class="lbl">Template (optional)</span><select class="field mt-1.5"><option>— none —</option><option selected>rancher</option><option>ghost</option><option>gitlab</option></select><p class="mt-1 text-xs text-mist">Applied first; your settings below override it.</p></div>
                 <div class="flex flex-wrap gap-5">
                   <label class="flex items-center gap-2.5 text-sm text-paper"><input type="checkbox" checked class="h-4 w-4 accent-amber"> Enabled</label>
                   <label class="flex items-center gap-2.5 text-sm text-paper"><input type="checkbox" checked class="h-4 w-4 accent-amber"> Redirect HTTP → HTTPS</label>

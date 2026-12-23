@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const items = [
   { href: "/dashboard/upstreams", label: "Upstreams" },
   { href: "/dashboard/websites", label: "Websites" },
+  { href: "/dashboard/templates", label: "Templates" },
   { href: "/dashboard/config", label: "nginx.conf" },
   { href: "/dashboard/caddy", label: "caddy.conf" },
 ];

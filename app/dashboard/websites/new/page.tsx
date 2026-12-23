@@ -4,11 +4,12 @@ import { createWebsite } from "../actions";
 
 export default async function NewWebsitePage() {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("upstreams")
-    .select("name")
-    .order("name", { ascending: true });
-  const upstreams = (data ?? []).map((u) => u.name as string);
+  const [{ data: upstreamRows }, { data: templateRows }] = await Promise.all([
+    supabase.from("upstreams").select("name").order("name", { ascending: true }),
+    supabase.from("templates").select("name").order("name", { ascending: true }),
+  ]);
+  const upstreams = (upstreamRows ?? []).map((u) => u.name as string);
+  const templates = (templateRows ?? []).map((t) => t.name as string);
 
   return (
     <div className="max-w-2xl">
@@ -20,7 +21,11 @@ export default async function NewWebsitePage() {
           Route a domain to one of your upstreams.
         </p>
       </div>
-      <WebsiteForm action={createWebsite} upstreams={upstreams} />
+      <WebsiteForm
+        action={createWebsite}
+        upstreams={upstreams}
+        templates={templates}
+      />
     </div>
   );
 }

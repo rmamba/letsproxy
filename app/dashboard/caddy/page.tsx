@@ -5,21 +5,24 @@ import {
   type Website,
 } from "@/lib/nginx";
 import { renderCaddyfile } from "@/lib/caddy";
+import { buildTemplateMap, type TemplateConfig } from "@/lib/templates";
 import { CopyButton } from "@/components/copy-button";
 
 export default async function CaddyPage() {
   const supabase = await createClient();
 
-  const [{ data: upstreamData }, { data: websiteData }] = await Promise.all([
-    supabase
-      .from("upstreams")
-      .select("*, upstream_servers(*)")
-      .order("name", { ascending: true }),
-    supabase
-      .from("websites")
-      .select("*")
-      .order("server_name", { ascending: true }),
-  ]);
+  const [{ data: upstreamData }, { data: websiteData }, { data: templateData }] =
+    await Promise.all([
+      supabase
+        .from("upstreams")
+        .select("*, upstream_servers(*)")
+        .order("name", { ascending: true }),
+      supabase
+        .from("websites")
+        .select("*")
+        .order("server_name", { ascending: true }),
+      supabase.from("templates").select("name, config"),
+    ]);
 
   const upstreams: UpstreamWithServers[] = (upstreamData ?? []).map((u) => {
     const { upstream_servers, ...rest } = u as typeof u & {
@@ -28,8 +31,11 @@ export default async function CaddyPage() {
     return { ...rest, servers: upstream_servers ?? [] } as UpstreamWithServers;
   });
   const websites = (websiteData ?? []) as Website[];
+  const templates = buildTemplateMap(
+    (templateData ?? []) as { name: string; config: TemplateConfig }[],
+  );
 
-  const caddyfile = renderCaddyfile(upstreams, websites);
+  const caddyfile = renderCaddyfile(upstreams, websites, templates);
 
   return (
     <div>

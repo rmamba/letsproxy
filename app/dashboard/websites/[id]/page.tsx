@@ -11,13 +11,16 @@ export default async function EditWebsitePage({
 }) {
   const supabase = await createClient();
 
-  const [{ data: site }, { data: upstreamRows }] = await Promise.all([
-    supabase.from("websites").select("*").eq("id", params.id).maybeSingle(),
-    supabase.from("upstreams").select("name").order("name", { ascending: true }),
-  ]);
+  const [{ data: site }, { data: upstreamRows }, { data: templateRows }] =
+    await Promise.all([
+      supabase.from("websites").select("*").eq("id", params.id).maybeSingle(),
+      supabase.from("upstreams").select("name").order("name", { ascending: true }),
+      supabase.from("templates").select("name").order("name", { ascending: true }),
+    ]);
 
   if (!site) notFound();
   const upstreams = (upstreamRows ?? []).map((u) => u.name as string);
+  const templates = (templateRows ?? []).map((t) => t.name as string);
 
   // Bind the id so the form sees a (prev, formData) action.
   const action = updateWebsite.bind(null, params.id);
@@ -35,6 +38,7 @@ export default async function EditWebsitePage({
       <WebsiteForm
         action={action}
         upstreams={upstreams}
+        templates={templates}
         website={site as Website}
       />
     </div>

@@ -1,24 +1,28 @@
-// Caddyfile generation from the same upstream + website data used for nginx.
+// Caddyfile generation from the same upstream + website (+ template) data.
 //
 // Caddy has no standalone named-upstream block: reverse_proxy takes backend
-// addresses directly. So each website's `backend` (an upstream name) is
-// resolved here to that upstream's server addresses and inlined. Caddy also
-// manages TLS and the HTTP->HTTPS redirect automatically, so there are no
-// listen/ssl/redirect blocks to emit.
-//
-// Values were validated on write (see lib/nginx.ts), so the strings placed
-// here are already free of brace/semicolon injection.
+// addresses directly, so each website's backend name is resolved to its
+// upstream's server addresses and inlined. Caddy also manages TLS and the
+// HTTP->HTTPS redirect automatically, so there are no listen/ssl/redirect
+// blocks. Template contributions are merged best-effort: headers, body size,
+// timeouts, gzip and extra locations map cleanly; server-level TLS directives
+// are surfaced as comments because Caddy handles TLS itself.
 
-import type { UpstreamWithServers, Website } from "@/lib/nginx";
+import type {
+  UpstreamWithServers,
+  Website,
+  ResolvedTemplate,
+} from "@/lib/nginx";
 
-// nginx header value -> Caddy placeholder / literal.
 function caddyHeaderValue(v: string): string {
   const whole: Record<string, string> = {
     $host: "{host}",
+    $http_host: "{host}",
     $remote_addr: "{remote_host}",
     $proxy_add_x_forwarded_for: "{http.request.header.X-Forwarded-For}",
     $http_referer: "{header.Referer}",
     $scheme: "{scheme}",
+    $server_port: "{server_port}",
     $request_uri: "{uri}",
   };
   if (whole[v]) return whole[v];
@@ -31,10 +35,9 @@ function caddyHeaderValue(v: string): string {
     return `{header.${name}}`;
   }
   if (v.startsWith("$")) return `{${v.slice(1)}}`;
-  return v; // literal, e.g. "on"
+  return v;
 }
 
-// nginx size "50m" -> Caddy "50MB".
 function caddySize(s: string | null): string | null {
   if (!s) return null;
   const m = s.match(/^(\d+)([kmg]?)$/i);
@@ -43,52 +46,75 @@ function caddySize(s: string | null): string | null {
   return m[1] + (unit[m[2].toLowerCase()] ?? "B");
 }
 
+// nginx durations are often bare seconds ("300"); Caddy needs a unit.
+function caddyDuration(v: string): string {
+  return /^\d+$/.test(v) ? `${v}s` : v;
+}
+
 type UpstreamMap = Map<string, UpstreamWithServers>;
+
+// Look up a template location directive by name.
+function tplDirective(
+  template: ResolvedTemplate | undefined,
+  name: string,
+): string | undefined {
+  return template?.locationDirectives.find(([k]) => k === name)?.[1];
+}
+
+function resolveAddresses(
+  backend: string,
+  w: Website,
+  upstreams: UpstreamMap,
+): string | null {
+  const up = upstreams.get(backend);
+  if (!up || up.servers.length === 0) return null;
+  const scheme = w.proxy_pass_https ? "https://" : "";
+  return up.servers.map((s) => scheme + s.address).join(" ");
+}
 
 function renderReverseProxy(
   backend: string,
   w: Website,
   upstreams: UpstreamMap,
+  template: ResolvedTemplate | undefined,
+  headers: [string, string][],
   indent: string,
 ): string[] {
-  const up = upstreams.get(backend);
-  if (!up || up.servers.length === 0) {
-    return [`${indent}# upstream "${backend}" has no servers defined`];
-  }
-
-  const scheme = w.proxy_pass_https ? "https://" : "";
-  const addrs = up.servers.map((s) => scheme + s.address).join(" ");
+  const addrs = resolveAddresses(backend, w, upstreams);
+  if (!addrs) return [`${indent}# upstream "${backend}" has no servers defined`];
 
   const inner: string[] = [];
-  if (w.websocket) {
-    inner.push(`${indent}    # websockets are proxied automatically`);
-  }
-  for (const [name, value] of Object.entries(w.proxy_set_header)) {
+  for (const [name, value] of headers) {
     inner.push(`${indent}    header_up ${name} ${caddyHeaderValue(value)}`);
   }
-  if (!w.proxy_buffering) {
-    inner.push(`${indent}    flush_interval -1`);
-  }
+  if (!w.proxy_buffering) inner.push(`${indent}    flush_interval -1`);
 
-  // transport block for https / insecure / read timeout
   const transport: string[] = [];
   if (w.proxy_pass_https && !w.proxy_ssl_verify) {
     transport.push(`${indent}        tls_insecure_skip_verify`);
   }
-  if (w.proxy_read_timeout) {
-    transport.push(`${indent}        read_timeout ${w.proxy_read_timeout}`);
+  const readTimeout =
+    w.proxy_read_timeout ?? tplDirective(template, "proxy_read_timeout");
+  if (readTimeout) {
+    transport.push(`${indent}        read_timeout ${caddyDuration(readTimeout)}`);
+  }
+  const connectTimeout = tplDirective(template, "proxy_connect_timeout");
+  if (connectTimeout) {
+    transport.push(`${indent}        dial_timeout ${caddyDuration(connectTimeout)}`);
   }
   if (transport.length > 0) {
     inner.push(`${indent}    transport http {`, ...transport, `${indent}    }`);
   }
 
-  if (inner.length === 0) {
-    return [`${indent}reverse_proxy ${addrs}`];
-  }
+  if (inner.length === 0) return [`${indent}reverse_proxy ${addrs}`];
   return [`${indent}reverse_proxy ${addrs} {`, ...inner, `${indent}}`];
 }
 
-function renderSite(w: Website, upstreams: UpstreamMap): string {
+function renderSite(
+  w: Website,
+  upstreams: UpstreamMap,
+  template?: ResolvedTemplate,
+): string {
   const addresses = [w.server_name, ...(w.aliases ?? [])].join(" ");
   const lines: string[] = [];
 
@@ -96,32 +122,81 @@ function renderSite(w: Website, upstreams: UpstreamMap): string {
   if (!w.http_redirect) {
     lines.push("# NOTE: Caddy auto-redirects HTTP->HTTPS; original httpRedirect was false");
   }
+  if (template && template.serverDirectives.length > 0) {
+    lines.push(
+      "# template server directives (TLS is managed by Caddy): " +
+        template.serverDirectives.map(([k, v]) => `${k} ${v}`).join("; "),
+    );
+  }
 
   lines.push(`${addresses} {`);
 
-  const size = caddySize(w.client_max_body_size);
-  if (size) {
-    lines.push("    request_body {", `        max_size ${size}`, "    }");
+  // Merge headers: template, then website (website wins). Caddy proxies
+  // websockets automatically, so Upgrade/Connection are dropped.
+  const hdr = new Map<string, string>();
+  for (const [k, v] of Object.entries(template?.headers ?? {})) hdr.set(k, v);
+  for (const [k, v] of Object.entries(w.proxy_set_header)) hdr.set(k, v);
+  hdr.delete("Upgrade");
+  hdr.delete("Connection");
+  const headers = [...hdr.entries()];
+  if (w.websocket) lines.push("    # websockets proxied automatically");
+
+  if (tplDirective(template, "gzip") === "on") lines.push("    encode gzip");
+
+  const size = caddySize(
+    w.client_max_body_size ?? tplDirective(template, "client_max_body_size") ?? null,
+  );
+  if (size) lines.push("    request_body {", `        max_size ${size}`, "    }");
+
+  // Template raw extra locations -> handle blocks (headers translated).
+  const websitePaths = new Set((w.extra_locations ?? []).map((l) => l.path));
+  for (const tl of template?.extraLocations ?? []) {
+    if (websitePaths.has(tl.path)) continue;
+    const addrs = resolveAddresses(w.backend, w, upstreams);
+    lines.push(`    handle ${tl.path}* {`);
+    if (!addrs) {
+      lines.push(`        # upstream "${w.backend}" has no servers defined`);
+    } else {
+      const sub: string[] = [];
+      for (const raw of tl.lines) {
+        const h = raw.match(/^proxy_set_header\s+(\S+)\s+(.+);$/);
+        const rt = raw.match(/^proxy_read_timeout\s+(\S+);$/);
+        if (h && h[1] !== "Upgrade" && h[1] !== "Connection") {
+          sub.push(`            header_up ${h[1]} ${caddyHeaderValue(h[2])}`);
+        } else if (rt) {
+          sub.push(
+            `            transport http {`,
+            `                read_timeout ${caddyDuration(rt[1])}`,
+            `            }`,
+          );
+        }
+      }
+      if (sub.length > 0) {
+        lines.push(`        reverse_proxy ${addrs} {`, ...sub, "        }");
+      } else {
+        lines.push(`        reverse_proxy ${addrs}`);
+      }
+    }
+    lines.push("    }");
   }
 
-  // extra locations become matched handle blocks, before the catch-all.
+  // Website structured extra locations.
   for (const loc of w.extra_locations ?? []) {
     const matcher = `${loc.path}${loc.path.endsWith("*") ? "" : "*"}`;
-    // backendPath "/" => strip the prefix (handle_path); otherwise pass through.
     const stripPrefix = loc.backendPath === "/";
     const directive = stripPrefix ? "handle_path" : "handle";
     lines.push(`    ${directive} ${matcher} {`);
     if (!stripPrefix && loc.backendPath && loc.backendPath !== "") {
-      lines.push(
-        `        # nginx proxied to path ${loc.backendPath} — verify rewrite if needed`,
-      );
+      lines.push(`        # nginx proxied to path ${loc.backendPath} — verify rewrite if needed`);
     }
-    lines.push(...renderReverseProxy(loc.backend, w, upstreams, "        "));
+    lines.push(
+      ...renderReverseProxy(loc.backend, w, upstreams, template, headers, "        "),
+    );
     lines.push("    }");
   }
 
   // catch-all "/"
-  lines.push(...renderReverseProxy(w.backend, w, upstreams, "    "));
+  lines.push(...renderReverseProxy(w.backend, w, upstreams, template, headers, "    "));
   lines.push("}");
 
   return lines.join("\n");
@@ -130,17 +205,16 @@ function renderSite(w: Website, upstreams: UpstreamMap): string {
 export function renderCaddyfile(
   upstreamList: UpstreamWithServers[],
   websites: Website[],
+  templates?: Map<string, ResolvedTemplate>,
 ): string {
-  const upstreams: UpstreamMap = new Map(
-    upstreamList.map((u) => [u.name, u]),
-  );
-
+  const upstreams: UpstreamMap = new Map(upstreamList.map((u) => [u.name, u]));
   const enabled = websites.filter((w) => w.enabled);
   const disabled = websites.filter((w) => !w.enabled);
 
-  if (websites.length === 0) {
-    return "# No websites defined yet.";
-  }
+  if (websites.length === 0) return "# No websites defined yet.";
+
+  const resolve = (w: Website) =>
+    w.template ? templates?.get(w.template) : undefined;
 
   const header =
     "# Caddyfile generated by Let's Proxy\n" +
@@ -148,7 +222,7 @@ export function renderCaddyfile(
 
   const blocks =
     enabled.length > 0
-      ? enabled.map((w) => renderSite(w, upstreams)).join("\n\n")
+      ? enabled.map((w) => renderSite(w, upstreams, resolve(w))).join("\n\n")
       : "# No enabled websites.";
 
   const footer =

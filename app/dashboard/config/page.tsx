@@ -6,21 +6,24 @@ import {
   type UpstreamServer,
   type Website,
 } from "@/lib/nginx";
+import { buildTemplateMap, type TemplateConfig } from "@/lib/templates";
 import { CopyButton } from "@/components/copy-button";
 
 export default async function ConfigPage() {
   const supabase = await createClient();
 
-  const [{ data: upstreamData }, { data: websiteData }] = await Promise.all([
-    supabase
-      .from("upstreams")
-      .select("*, upstream_servers(*)")
-      .order("name", { ascending: true }),
-    supabase
-      .from("websites")
-      .select("*")
-      .order("server_name", { ascending: true }),
-  ]);
+  const [{ data: upstreamData }, { data: websiteData }, { data: templateData }] =
+    await Promise.all([
+      supabase
+        .from("upstreams")
+        .select("*, upstream_servers(*)")
+        .order("name", { ascending: true }),
+      supabase
+        .from("websites")
+        .select("*")
+        .order("server_name", { ascending: true }),
+      supabase.from("templates").select("name, config"),
+    ]);
 
   const upstreams: UpstreamWithServers[] = (upstreamData ?? []).map((u) => {
     const { upstream_servers, ...rest } = u as typeof u & {
@@ -29,12 +32,15 @@ export default async function ConfigPage() {
     return { ...rest, servers: upstream_servers ?? [] } as UpstreamWithServers;
   });
   const websites = (websiteData ?? []) as Website[];
+  const templates = buildTemplateMap(
+    (templateData ?? []) as { name: string; config: TemplateConfig }[],
+  );
 
   const config =
     "# ---- upstreams ----\n\n" +
     renderNginxConfig(upstreams) +
     "\n\n# ---- websites ----\n\n" +
-    renderWebsitesConfig(websites);
+    renderWebsitesConfig(websites, templates);
 
   return (
     <div>

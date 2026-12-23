@@ -74,10 +74,12 @@ function Submit({ editing }: { editing: boolean }) {
 export function WebsiteForm({
   action,
   upstreams,
+  templates = [],
   website,
 }: {
   action: (prev: WebsiteFormState, fd: FormData) => Promise<WebsiteFormState>;
   upstreams: string[];
+  templates?: string[];
   website?: Website;
 }) {
   const [state, formAction] = useFormState(action, {} as WebsiteFormState);
@@ -133,6 +135,27 @@ export function WebsiteForm({
             spellCheck={false}
             className={`mt-1.5 ${field}`}
           />
+        </div>
+        <div>
+          <label htmlFor="template" className={label}>
+            Template <span className="normal-case text-mist/60">(optional)</span>
+          </label>
+          <select
+            id="template"
+            name="template"
+            defaultValue={website?.template ?? ""}
+            className={`mt-1.5 ${field}`}
+          >
+            <option value="">— none —</option>
+            {templates.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-mist/60">
+            Applied first; your settings below override it.
+          </p>
         </div>
         <div className="flex flex-wrap gap-5">
           <Toggle name="enabled" defaultChecked={website?.enabled ?? true}>

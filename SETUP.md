@@ -44,6 +44,7 @@ Run the migrations in `supabase/migrations/` in order, in the Supabase
 - `0001_upstreams.sql` — `upstreams` + `upstream_servers` tables, RLS, grants
 - `0002_grants.sql` — grants fix (only needed if you ran an early copy of 0001 without grants)
 - `0003_websites.sql` — `websites` table, RLS, grants
+- `0004_templates.sql` — `templates` table, RLS, grants
 
 Each table enables RLS **and** grants the `authenticated` role access — both
 are required, or the Data API returns `permission denied for table …`.

@@ -347,42 +347,104 @@ export function validateNextUpstream(raw: string): ValidationResult<string> {
   return { ok: true, value: v };
 }
 
+// --- Directive validators (used by template import) ---------------------
+// A single nginx directive value, e.g. "off", "60s", "shared:SSL:10m".
+export function validateDirectiveValue(raw: string): ValidationResult<string> {
+  const v = raw.trim();
+  if (v === "") return { ok: true, value: "" };
+  if (/[;{}\n\r#\\]/.test(v)) {
+    return { ok: false, error: `Value "${raw}" has invalid characters.` };
+  }
+  return { ok: true, value: v };
+}
+
+// A directive NAME, e.g. "proxy_read_timeout".
+const DIRECTIVE_NAME_RE = /^[a-z][a-z0-9_]*$/;
+export function validateDirectiveName(raw: string): ValidationResult<string> {
+  const n = raw.trim();
+  if (!DIRECTIVE_NAME_RE.test(n)) {
+    return { ok: false, error: `Invalid directive "${raw}".` };
+  }
+  return { ok: true, value: n };
+}
+
+// A full raw directive LINE from a template's extra location, e.g.
+// `proxy_pass {{UPSTREAM}}/ticket/;`. The {{UPSTREAM}} placeholder is allowed;
+// otherwise the line must be a single directive with no nested block, no
+// extra semicolons, and no comment — so it can't inject anything.
+export function validateDirectiveLine(raw: string): ValidationResult<string> {
+  const line = raw.trim();
+  if (!line) return { ok: false, error: "Empty directive." };
+  const probe = line.replace(/\{\{UPSTREAM\}\}/g, "U");
+  if (!/^[a-z][a-z0-9_]*(\s+[^;{}#\n\r]*)?;$/.test(probe)) {
+    return { ok: false, error: `Unsafe directive line: "${raw}".` };
+  }
+  return { ok: true, value: line };
+}
+
 // --- Rendering -----------------------------------------------------------
 // Values are validated on write, so no escaping is needed here — this is a
 // faithful preview of the server block that will be generated.
+
+// A template reduced to the pieces the renderer merges in. Produced by
+// resolveTemplate() in lib/templates.ts.
+export type ResolvedTemplate = {
+  serverDirectives: [string, string][]; // server { } level
+  locationDirectives: [string, string][]; // location / scalars (no headers)
+  headers: Record<string, string>; // proxy_set_header map
+  extraLocations: { path: string; lines: string[] }[]; // raw lines, {{UPSTREAM}} intact
+};
+
 function onOff(b: boolean): string {
   return b ? "on" : "off";
 }
 
-function renderLocationBody(
+function buildLocation(
   indent: string,
   passTarget: string,
-  w: Website,
+  directives: [string, string][],
+  headers: [string, string][],
 ): string[] {
   const out: string[] = [`${indent}proxy_pass ${passTarget};`];
-  if (w.proxy_next_upstream)
-    out.push(`${indent}proxy_next_upstream ${w.proxy_next_upstream};`);
-  out.push(`${indent}proxy_redirect ${onOff(w.proxy_redirect)};`);
-  out.push(`${indent}proxy_buffering ${onOff(w.proxy_buffering)};`);
-  out.push(`${indent}proxy_ssl_verify ${onOff(w.proxy_ssl_verify)};`);
-  if (w.proxy_read_timeout)
-    out.push(`${indent}proxy_read_timeout ${w.proxy_read_timeout};`);
-  if (w.websocket) {
-    out.push(`${indent}proxy_http_version 1.1;`);
-    out.push(`${indent}proxy_set_header Upgrade $http_upgrade;`);
-    out.push(`${indent}proxy_set_header Connection "upgrade";`);
-  }
-  for (const [name, value] of Object.entries(w.proxy_set_header)) {
+  for (const [k, v] of directives) out.push(`${indent}${k} ${v};`);
+  for (const [name, value] of headers)
     out.push(`${indent}proxy_set_header ${name} ${value};`);
-  }
   return out;
 }
 
-export function renderWebsiteBlock(w: Website): string {
+export function renderWebsiteBlock(
+  w: Website,
+  template?: ResolvedTemplate,
+): string {
   const names = [w.server_name, ...(w.aliases ?? [])].join(" ");
   const scheme = w.proxy_pass_https ? "https" : "http";
-  const lines: string[] = [];
+  const upstream = `${scheme}://${w.backend}`;
 
+  // Merge location directives: template first, website overrides (Map keeps
+  // template order and replaces values in place).
+  const loc = new Map<string, string>();
+  for (const [k, v] of template?.locationDirectives ?? []) loc.set(k, v);
+  loc.set("proxy_next_upstream", w.proxy_next_upstream);
+  loc.set("proxy_redirect", onOff(w.proxy_redirect));
+  loc.set("proxy_buffering", onOff(w.proxy_buffering));
+  loc.set("proxy_ssl_verify", onOff(w.proxy_ssl_verify));
+  if (w.proxy_read_timeout) loc.set("proxy_read_timeout", w.proxy_read_timeout);
+  if (w.client_max_body_size)
+    loc.set("client_max_body_size", w.client_max_body_size);
+  if (w.websocket) loc.set("proxy_http_version", "1.1");
+  const locDirectives = [...loc.entries()];
+
+  // Merge headers: template, then websocket, then website overrides.
+  const hdr = new Map<string, string>();
+  for (const [k, v] of Object.entries(template?.headers ?? {})) hdr.set(k, v);
+  if (w.websocket) {
+    hdr.set("Upgrade", "$http_upgrade");
+    hdr.set("Connection", '"upgrade"');
+  }
+  for (const [k, v] of Object.entries(w.proxy_set_header)) hdr.set(k, v);
+  const headers = [...hdr.entries()];
+
+  const lines: string[] = [];
   if (w.template) lines.push(`# template: ${w.template}`);
 
   if (w.http_redirect) {
@@ -400,37 +462,54 @@ export function renderWebsiteBlock(w: Website): string {
   lines.push("    listen 443 ssl;");
   lines.push(`    server_name ${names};`);
   lines.push("    # TLS certificate managed automatically by Let's Proxy");
-  if (w.client_max_body_size)
-    lines.push(`    client_max_body_size ${w.client_max_body_size};`);
+  for (const [k, v] of template?.serverDirectives ?? [])
+    lines.push(`    ${k} ${v};`);
 
-  // extra locations first (more specific), then "/"
-  for (const loc of w.extra_locations ?? []) {
-    const target = `${scheme}://${loc.backend}${loc.backendPath || ""}`;
+  // Template raw extra locations (skipped where the website defines the path).
+  const websitePaths = new Set((w.extra_locations ?? []).map((l) => l.path));
+  for (const tl of template?.extraLocations ?? []) {
+    if (websitePaths.has(tl.path)) continue;
     lines.push("");
-    lines.push(`    location ${loc.path} {`);
-    lines.push(...renderLocationBody("        ", target, w));
+    lines.push(`    location ${tl.path} {`);
+    for (const raw of tl.lines)
+      lines.push(`        ${raw.replace(/\{\{UPSTREAM\}\}/g, upstream)}`);
+    lines.push("    }");
+  }
+
+  // Website structured extra locations.
+  for (const l of w.extra_locations ?? []) {
+    const target = `${scheme}://${l.backend}${l.backendPath || ""}`;
+    lines.push("");
+    lines.push(`    location ${l.path} {`);
+    lines.push(...buildLocation("        ", target, locDirectives, headers));
     lines.push("    }");
   }
 
   lines.push("");
   lines.push("    location / {");
-  lines.push(...renderLocationBody("        ", `${scheme}://${w.backend}`, w));
+  lines.push(...buildLocation("        ", upstream, locDirectives, headers));
   lines.push("    }");
   lines.push("}");
 
   return lines.join("\n");
 }
 
-export function renderWebsitesConfig(websites: Website[]): string {
+export function renderWebsitesConfig(
+  websites: Website[],
+  templates?: Map<string, ResolvedTemplate>,
+): string {
   const enabled = websites.filter((w) => w.enabled);
   const disabled = websites.filter((w) => !w.enabled);
   if (websites.length === 0) return "# No websites defined yet.";
+
+  const resolve = (w: Website) =>
+    w.template ? templates?.get(w.template) : undefined;
 
   const parts: string[] = [];
   if (enabled.length === 0) {
     parts.push("# No enabled websites.");
   } else {
-    parts.push(enabled.map(renderWebsiteBlock).join("\n\n"));
+    parts.push(enabled.map((w) => renderWebsiteBlock(w, resolve(w))).join("\n\n"));
   }
   if (disabled.length > 0) {
     parts.push(
