@@ -34,10 +34,26 @@ tokens are requested. **See `SETUP.md`** for Supabase + Google Cloud config.
 - `/dashboard` — protected; shows the signed-in identity
 - `app/auth/callback` — exchanges the code for an httpOnly session cookie
 - `middleware.ts` — session refresh + route protection
-- No service-role key, no custom database schema.
+- No service-role key — the app uses only the public anon key, constrained by RLS.
+
+## Upstreams (dashboard)
+
+Signed-in users manage **upstreams** — named groups of backend server
+addresses that map directly to nginx `upstream { ... }` blocks.
+
+- `app/dashboard/page.tsx` — lists upstreams + servers, shows a live `nginx.conf` preview
+- `app/dashboard/actions.ts` — server actions for create/add/delete (RLS-scoped)
+- `lib/nginx.ts` — strict, injection-safe validators + the nginx renderer
+- `supabase/migrations/0001_upstreams.sql` — `upstreams` / `upstream_servers` tables + RLS
+
+**Security note:** every value a user enters is destined for an nginx config
+file, so `lib/nginx.ts` validates names and addresses against strict
+allow-lists (no `;`, `{`, `}`, whitespace, or schemes) at the server-action
+boundary. This blocks config-injection before anything is stored.
 
 ## Next steps (whenever you're ready)
 
+- Emit the stored upstreams into a real nginx config and reload nginx.
 - `/docs`, `/pricing` routes the nav already points to.
 - Dockerfile + k8s manifests for deploy.
 

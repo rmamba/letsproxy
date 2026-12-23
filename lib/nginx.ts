@@ -1,0 +1,167 @@
+// Types, validation, and nginx rendering for upstreams.
+//
+// Everything a user types here will eventually be emitted into an nginx
+// config file. nginx config is whitespace/brace structured, so an
+// unvalidated value like `foo; } evil_directive; upstream x {` would let a
+// user inject arbitrary directives. We defend with strict allow-list
+// validation at the input boundary (server actions call these) AND escape
+// nothing downstream is relied upon — the allow-lists below only permit
+// characters that are already safe inside an nginx config.
+
+export type UpstreamServer = {
+  id: string;
+  upstream_id: string;
+  address: string;
+  weight: number | null;
+  created_at: string;
+};
+
+export type Upstream = {
+  id: string;
+  user_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UpstreamWithServers = Upstream & { servers: UpstreamServer[] };
+
+export type ValidationResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string };
+
+// --- Upstream name -------------------------------------------------------
+// nginx upstream names are used as `upstream <name> { }` and referenced by
+// `proxy_pass http://<name>`. Keep them to a conservative identifier set.
+const NAME_RE = /^[a-z][a-z0-9_]{1,62}$/;
+
+export function validateUpstreamName(raw: string): ValidationResult<string> {
+  const name = raw.trim().toLowerCase();
+  if (!name) return { ok: false, error: "Enter a name." };
+  if (!NAME_RE.test(name)) {
+    return {
+      ok: false,
+      error:
+        "Use 2–63 chars: start with a letter, then lowercase letters, numbers, or underscores.",
+    };
+  }
+  return { ok: true, value: name };
+}
+
+// --- Server address ------------------------------------------------------
+// Accept `host:port` or bare `host`. host is an IPv4 address, a bracketed
+// IPv6 address, or a DNS hostname. This deliberately rejects schemes,
+// paths, spaces, semicolons, and braces.
+const LABEL = "[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?";
+const HOSTNAME_RE = new RegExp(`^${LABEL}(?:\\.${LABEL})*$`);
+const IPV4_RE =
+  /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const IPV6_RE = /^[0-9a-fA-F:]+$/; // inside brackets; loose but brace/semicolon-free
+
+export type ParsedAddress = { host: string; port: number | null };
+
+export function validateServerAddress(
+  raw: string,
+): ValidationResult<ParsedAddress> {
+  const input = raw.trim();
+  if (!input) return { ok: false, error: "Enter a server address." };
+  if (/[;{}\s#'"\\]/.test(input)) {
+    return { ok: false, error: "Address contains invalid characters." };
+  }
+
+  let host = input;
+  let portStr: string | null = null;
+
+  if (input.startsWith("[")) {
+    // [IPv6](:port)?
+    const close = input.indexOf("]");
+    if (close === -1) return { ok: false, error: "Unclosed IPv6 bracket." };
+    const inner = input.slice(1, close);
+    if (!IPV6_RE.test(inner) || !inner.includes(":")) {
+      return { ok: false, error: "Invalid IPv6 address." };
+    }
+    const rest = input.slice(close + 1);
+    if (rest) {
+      if (!rest.startsWith(":")) {
+        return { ok: false, error: "Expected :port after ]." };
+      }
+      portStr = rest.slice(1);
+    }
+    host = `[${inner}]`;
+  } else {
+    const idx = input.lastIndexOf(":");
+    if (idx !== -1 && !input.slice(idx + 1).includes(":")) {
+      host = input.slice(0, idx);
+      portStr = input.slice(idx + 1);
+    }
+    // If it looks like a dotted-numeric address, hold it to IPv4 rules
+    // rather than letting a bad IP (e.g. 999.1.1.1) pass as a "hostname".
+    const looksNumeric = /^[\d.]+$/.test(host);
+    if (looksNumeric) {
+      if (!IPV4_RE.test(host)) {
+        return { ok: false, error: "Invalid IP address." };
+      }
+    } else if (!HOSTNAME_RE.test(host)) {
+      return { ok: false, error: "Invalid host or IP address." };
+    }
+  }
+
+  let port: number | null = null;
+  if (portStr !== null) {
+    if (!/^\d{1,5}$/.test(portStr)) {
+      return { ok: false, error: "Port must be a number." };
+    }
+    port = Number(portStr);
+    if (port < 1 || port > 65535) {
+      return { ok: false, error: "Port must be between 1 and 65535." };
+    }
+  }
+
+  return { ok: true, value: { host, port } };
+}
+
+// Canonical string stored in the DB and emitted to nginx.
+export function formatAddress({ host, port }: ParsedAddress): string {
+  return port === null ? host : `${host}:${port}`;
+}
+
+export function validateWeight(
+  raw: string | null | undefined,
+): ValidationResult<number | null> {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return { ok: true, value: null };
+  }
+  if (!/^\d{1,4}$/.test(raw.trim())) {
+    return { ok: false, error: "Weight must be a whole number." };
+  }
+  const w = Number(raw.trim());
+  if (w < 1 || w > 1000) {
+    return { ok: false, error: "Weight must be between 1 and 1000." };
+  }
+  return { ok: true, value: w };
+}
+
+// --- Rendering -----------------------------------------------------------
+// Renders what the stored data WILL become as nginx config. Values are
+// already validated on write, so no escaping is required here; this is a
+// faithful preview of the generated file.
+export function renderUpstreamBlock(u: UpstreamWithServers): string {
+  const lines: string[] = [`upstream ${u.name} {`];
+  if (u.servers.length === 0) {
+    lines.push("    # no servers yet");
+  } else {
+    for (const s of u.servers) {
+      const weight = s.weight ? ` weight=${s.weight}` : "";
+      lines.push(`    server ${s.address}${weight};`);
+    }
+  }
+  lines.push("}");
+  return lines.join("\n");
+}
+
+export function renderNginxConfig(upstreams: UpstreamWithServers[]): string {
+  if (upstreams.length === 0) {
+    return "# No upstreams defined yet.";
+  }
+  return upstreams.map(renderUpstreamBlock).join("\n\n");
+}

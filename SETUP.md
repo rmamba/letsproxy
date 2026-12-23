@@ -36,14 +36,21 @@ row-level security.
    - **Redirect URLs**: add `http://localhost:3000/auth/callback` and your
      production `/auth/callback`.
 
-## 4. Run
+## 4. Database
+
+Run `supabase/migrations/0001_upstreams.sql` in the Supabase **SQL Editor**
+(or `supabase db push` with the CLI). It creates the `upstreams` and
+`upstream_servers` tables with owner-only row-level security.
+
+## 5. Run
 
 ```bash
 npm install
 npm run dev
 ```
 
-`/login` -> Continue with Google -> you land on `/dashboard`.
+`/login` -> Continue with Google -> you land on `/dashboard`, where you can
+add upstreams and backend servers and see the generated nginx config.
 
 ---
 
