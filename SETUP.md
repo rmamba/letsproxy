@@ -38,9 +38,15 @@ row-level security.
 
 ## 4. Database
 
-Run `supabase/migrations/0001_upstreams.sql` in the Supabase **SQL Editor**
-(or `supabase db push` with the CLI). It creates the `upstreams` and
-`upstream_servers` tables with owner-only row-level security.
+Run the migrations in `supabase/migrations/` in order, in the Supabase
+**SQL Editor** (or `supabase db push` with the CLI):
+
+- `0001_upstreams.sql` — `upstreams` + `upstream_servers` tables, RLS, grants
+- `0002_grants.sql` — grants fix (only needed if you ran an early copy of 0001 without grants)
+- `0003_websites.sql` — `websites` table, RLS, grants
+
+Each table enables RLS **and** grants the `authenticated` role access — both
+are required, or the Data API returns `permission denied for table …`.
 
 ## 5. Run
 

@@ -241,3 +241,419 @@ export function parseImport(raw: string): ValidationResult<ImportParse> {
 
   return { ok: true, value: { valid, invalid } };
 }
+
+// =========================================================================
+// Websites (nginx server blocks)
+// =========================================================================
+
+export type WebsiteHeader = { name: string; value: string };
+export type WebsiteExtraLocation = {
+  path: string;
+  backend: string;
+  backendPath: string; // suffix after the backend, e.g. "/lpr" or "/"
+};
+
+export type Website = {
+  id: string;
+  user_id: string;
+  server_name: string;
+  aliases: string[];
+  enabled: boolean;
+  http_redirect: boolean;
+  template: string | null;
+  backend: string;
+  proxy_pass_https: boolean;
+  proxy_next_upstream: string;
+  proxy_redirect: boolean;
+  proxy_buffering: boolean;
+  proxy_ssl_verify: boolean;
+  client_max_body_size: string | null;
+  proxy_read_timeout: string | null;
+  websocket: boolean;
+  proxy_set_header: Record<string, string>;
+  extra_locations: WebsiteExtraLocation[];
+  created_at: string;
+  updated_at: string;
+};
+
+// --- Domain (server_name / alias) ---------------------------------------
+// A hostname, optionally with a leading "*." wildcard. Rejects schemes,
+// paths, ports, and anything brace/semicolon/space-bearing.
+const DOMAIN_LABEL = "[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?";
+const DOMAIN_RE = new RegExp(`^${DOMAIN_LABEL}(?:\\.${DOMAIN_LABEL})+$`);
+
+export function validateDomain(raw: string): ValidationResult<string> {
+  const d = raw.trim().toLowerCase();
+  if (!d) return { ok: false, error: "Enter a domain." };
+  const bare = d.startsWith("*.") ? d.slice(2) : d;
+  if (/[;{}\s#'"\\/]/.test(d) || !DOMAIN_RE.test(bare)) {
+    return { ok: false, error: `"${raw}" isn't a valid domain.` };
+  }
+  return { ok: true, value: d };
+}
+
+// --- Request header name/value ------------------------------------------
+// Names are nginx tokens; values may hold nginx variables ($host) and
+// strings but must not carry directive-breaking characters.
+const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,64}$/;
+
+export function validateHeaderName(raw: string): ValidationResult<string> {
+  const n = raw.trim();
+  if (!HEADER_NAME_RE.test(n)) {
+    return { ok: false, error: `Invalid header name "${raw}".` };
+  }
+  return { ok: true, value: n };
+}
+
+export function validateHeaderValue(raw: string): ValidationResult<string> {
+  const v = raw.trim();
+  if (!v) return { ok: false, error: "Header value is empty." };
+  if (/[;{}\n\r#\\]/.test(v)) {
+    return { ok: false, error: `Header value "${raw}" has invalid characters.` };
+  }
+  return { ok: true, value: v };
+}
+
+// --- Sizes / timeouts ----------------------------------------------------
+export function validateSize(
+  raw: string | null | undefined,
+): ValidationResult<string | null> {
+  const v = (raw ?? "").trim();
+  if (!v) return { ok: true, value: null };
+  if (!/^\d{1,6}[kKmMgG]?$/.test(v)) {
+    return { ok: false, error: 'Use a size like "50m" or "1024k".' };
+  }
+  return { ok: true, value: v.toLowerCase() };
+}
+
+export function validateDuration(
+  raw: string | null | undefined,
+): ValidationResult<string | null> {
+  const v = (raw ?? "").trim();
+  if (!v) return { ok: true, value: null };
+  if (!/^\d{1,6}(ms|s|m|h|d)?$/.test(v)) {
+    return { ok: false, error: 'Use a duration like "60s" or "5m".' };
+  }
+  return { ok: true, value: v };
+}
+
+// proxy_next_upstream is a space-separated list of known tokens.
+export function validateNextUpstream(raw: string): ValidationResult<string> {
+  const v = raw.trim().replace(/\s+/g, " ");
+  if (!v) return { ok: true, value: "off" };
+  if (!/^[a-z0-9_ ]+$/.test(v)) {
+    return { ok: false, error: "proxy_next_upstream has invalid tokens." };
+  }
+  return { ok: true, value: v };
+}
+
+// --- Rendering -----------------------------------------------------------
+// Values are validated on write, so no escaping is needed here — this is a
+// faithful preview of the server block that will be generated.
+function onOff(b: boolean): string {
+  return b ? "on" : "off";
+}
+
+function renderLocationBody(
+  indent: string,
+  passTarget: string,
+  w: Website,
+): string[] {
+  const out: string[] = [`${indent}proxy_pass ${passTarget};`];
+  if (w.proxy_next_upstream)
+    out.push(`${indent}proxy_next_upstream ${w.proxy_next_upstream};`);
+  out.push(`${indent}proxy_redirect ${onOff(w.proxy_redirect)};`);
+  out.push(`${indent}proxy_buffering ${onOff(w.proxy_buffering)};`);
+  out.push(`${indent}proxy_ssl_verify ${onOff(w.proxy_ssl_verify)};`);
+  if (w.proxy_read_timeout)
+    out.push(`${indent}proxy_read_timeout ${w.proxy_read_timeout};`);
+  if (w.websocket) {
+    out.push(`${indent}proxy_http_version 1.1;`);
+    out.push(`${indent}proxy_set_header Upgrade $http_upgrade;`);
+    out.push(`${indent}proxy_set_header Connection "upgrade";`);
+  }
+  for (const [name, value] of Object.entries(w.proxy_set_header)) {
+    out.push(`${indent}proxy_set_header ${name} ${value};`);
+  }
+  return out;
+}
+
+export function renderWebsiteBlock(w: Website): string {
+  const names = [w.server_name, ...(w.aliases ?? [])].join(" ");
+  const scheme = w.proxy_pass_https ? "https" : "http";
+  const lines: string[] = [];
+
+  if (w.template) lines.push(`# template: ${w.template}`);
+
+  if (w.http_redirect) {
+    lines.push(
+      "server {",
+      "    listen 80;",
+      `    server_name ${names};`,
+      "    return 301 https://$host$request_uri;",
+      "}",
+      "",
+    );
+  }
+
+  lines.push("server {");
+  lines.push("    listen 443 ssl;");
+  lines.push(`    server_name ${names};`);
+  lines.push("    # TLS certificate managed automatically by Let's Proxy");
+  if (w.client_max_body_size)
+    lines.push(`    client_max_body_size ${w.client_max_body_size};`);
+
+  // extra locations first (more specific), then "/"
+  for (const loc of w.extra_locations ?? []) {
+    const target = `${scheme}://${loc.backend}${loc.backendPath || ""}`;
+    lines.push("");
+    lines.push(`    location ${loc.path} {`);
+    lines.push(...renderLocationBody("        ", target, w));
+    lines.push("    }");
+  }
+
+  lines.push("");
+  lines.push("    location / {");
+  lines.push(...renderLocationBody("        ", `${scheme}://${w.backend}`, w));
+  lines.push("    }");
+  lines.push("}");
+
+  return lines.join("\n");
+}
+
+export function renderWebsitesConfig(websites: Website[]): string {
+  const enabled = websites.filter((w) => w.enabled);
+  const disabled = websites.filter((w) => !w.enabled);
+  if (websites.length === 0) return "# No websites defined yet.";
+
+  const parts: string[] = [];
+  if (enabled.length === 0) {
+    parts.push("# No enabled websites.");
+  } else {
+    parts.push(enabled.map(renderWebsiteBlock).join("\n\n"));
+  }
+  if (disabled.length > 0) {
+    parts.push(
+      `\n# ${disabled.length} disabled site(s) not rendered: ` +
+        disabled.map((w) => w.server_name).join(", "),
+    );
+  }
+  return parts.join("\n");
+}
+
+// --- Website import ------------------------------------------------------
+// Parses a frontends export, shaped like:
+//   { "<domain>": { "enabled": true, "httpRedirect": true,
+//       "location": { "proxy_pass": { "https": false, "backend": "api" },
+//                     "proxy_next_upstream": "...", "proxy_redirect": false,
+//                     "proxy_buffering": false, "proxy_ssl_verify": false,
+//                     "proxy_set_header": { "Host": "$host", ... } },
+//       "aliases": [...], "template": "ghost",
+//       "locations": { "/lpr": ["proxy_pass http://lpr-api/lpr;", ...] } } }
+// The raw directive arrays under "locations" are reduced to their proxy_pass
+// target; everything is run through the same validators as the form.
+
+const DEFAULT_NEXT_UPSTREAM =
+  "error timeout invalid_header http_500 http_502 http_503 http_504";
+
+export type ParsedImportWebsite = Omit<
+  Website,
+  "id" | "user_id" | "created_at" | "updated_at"
+>;
+export type WebsiteImportParse = {
+  valid: ParsedImportWebsite[];
+  invalid: { name: string; reason: string }[];
+};
+
+// Pull {backend, backendPath} out of a raw `proxy_pass http://host/path;` line.
+function parseProxyPassLines(
+  lines: unknown,
+): ValidationResult<{ backend: string; backendPath: string }> {
+  if (!Array.isArray(lines)) return { ok: false, error: "not a directive list" };
+  const line = lines.find(
+    (l) => typeof l === "string" && /^\s*proxy_pass\s/.test(l),
+  ) as string | undefined;
+  if (!line) return { ok: false, error: "no proxy_pass directive" };
+
+  const m = line.match(/^\s*proxy_pass\s+https?:\/\/([^/\s;]+)(\/[^\s;]*)?\s*;?\s*$/);
+  if (!m) return { ok: false, error: "unparseable proxy_pass" };
+
+  const backend = validateUpstreamName(m[1]);
+  if (!backend.ok) return { ok: false, error: backend.error };
+  const backendPath = m[2] ?? "";
+  if (backendPath && !/^\/[A-Za-z0-9/_.-]*$/.test(backendPath)) {
+    return { ok: false, error: "invalid proxy_pass path" };
+  }
+  return { ok: true, value: { backend: backend.value, backendPath } };
+}
+
+export function parseWebsiteImport(
+  raw: string,
+): ValidationResult<WebsiteImportParse> {
+  const text = raw.trim();
+  if (!text) return { ok: false, error: "Paste some JSON to import." };
+
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "That isn't valid JSON." };
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    return {
+      ok: false,
+      error: 'Expected an object keyed by domain, e.g. { "example.com": { ... } }.',
+    };
+  }
+
+  const valid: ParsedImportWebsite[] = [];
+  const invalid: { name: string; reason: string }[] = [];
+
+  for (const [rawName, rawEntry] of Object.entries(
+    data as Record<string, unknown>,
+  )) {
+    const dom = validateDomain(rawName);
+    if (!dom.ok) {
+      invalid.push({ name: rawName, reason: dom.error });
+      continue;
+    }
+
+    const entry = rawEntry as {
+      enabled?: unknown;
+      httpRedirect?: unknown;
+      template?: unknown;
+      aliases?: unknown;
+      location?: {
+        proxy_pass?: { https?: unknown; backend?: unknown };
+        proxy_next_upstream?: unknown;
+        proxy_redirect?: unknown;
+        proxy_buffering?: unknown;
+        proxy_ssl_verify?: unknown;
+        proxy_set_header?: Record<string, unknown>;
+      };
+      locations?: Record<string, unknown>;
+    };
+
+    const loc = entry?.location;
+    const backendName = loc?.proxy_pass?.backend;
+    if (typeof backendName !== "string") {
+      invalid.push({ name: rawName, reason: "Missing location.proxy_pass.backend." });
+      continue;
+    }
+    const backend = validateUpstreamName(backendName);
+    if (!backend.ok) {
+      invalid.push({ name: rawName, reason: `Backend: ${backend.error}` });
+      continue;
+    }
+
+    // aliases
+    const aliases: string[] = [];
+    let aliasErr: string | null = null;
+    if (Array.isArray(entry.aliases)) {
+      for (const a of entry.aliases) {
+        const ad = validateDomain(String(a));
+        if (!ad.ok) {
+          aliasErr = `Alias ${ad.error}`;
+          break;
+        }
+        aliases.push(ad.value);
+      }
+    }
+    if (aliasErr) {
+      invalid.push({ name: rawName, reason: aliasErr });
+      continue;
+    }
+
+    // headers
+    const headers: Record<string, string> = {};
+    let headerErr: string | null = null;
+    const rawHeaders = loc?.proxy_set_header;
+    if (rawHeaders && typeof rawHeaders === "object") {
+      for (const [hn, hv] of Object.entries(rawHeaders)) {
+        const n = validateHeaderName(hn);
+        if (!n.ok) {
+          headerErr = n.error;
+          break;
+        }
+        const v = validateHeaderValue(String(hv));
+        if (!v.ok) {
+          headerErr = v.error;
+          break;
+        }
+        headers[n.value] = v.value;
+      }
+    }
+    if (headerErr) {
+      invalid.push({ name: rawName, reason: headerErr });
+      continue;
+    }
+
+    // next_upstream
+    const nu = validateNextUpstream(
+      typeof loc?.proxy_next_upstream === "string"
+        ? loc.proxy_next_upstream
+        : DEFAULT_NEXT_UPSTREAM,
+    );
+    if (!nu.ok) {
+      invalid.push({ name: rawName, reason: nu.error });
+      continue;
+    }
+
+    // template
+    let template: string | null = null;
+    if (typeof entry.template === "string" && entry.template) {
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(entry.template)) {
+        invalid.push({ name: rawName, reason: "Invalid template name." });
+        continue;
+      }
+      template = entry.template;
+    }
+
+    // extra locations (raw directive arrays)
+    const extraLocations: WebsiteExtraLocation[] = [];
+    let locErr: string | null = null;
+    if (entry.locations && typeof entry.locations === "object") {
+      for (const [path, lines] of Object.entries(entry.locations)) {
+        if (!/^\/[A-Za-z0-9/_.-]*$/.test(path)) {
+          locErr = `Location path "${path}" is invalid.`;
+          break;
+        }
+        const pp = parseProxyPassLines(lines);
+        if (!pp.ok) {
+          locErr = `Location ${path}: ${pp.error}`;
+          break;
+        }
+        extraLocations.push({
+          path,
+          backend: pp.value.backend,
+          backendPath: pp.value.backendPath,
+        });
+      }
+    }
+    if (locErr) {
+      invalid.push({ name: rawName, reason: locErr });
+      continue;
+    }
+
+    valid.push({
+      server_name: dom.value,
+      aliases,
+      enabled: entry.enabled !== false, // default true
+      http_redirect: entry.httpRedirect !== false, // default true
+      template,
+      backend: backend.value,
+      proxy_pass_https: loc?.proxy_pass?.https === true,
+      proxy_next_upstream: nu.value,
+      proxy_redirect: loc?.proxy_redirect === true,
+      proxy_buffering: loc?.proxy_buffering === true,
+      proxy_ssl_verify: loc?.proxy_ssl_verify === true,
+      client_max_body_size: null,
+      proxy_read_timeout: null,
+      websocket: false,
+      proxy_set_header: headers,
+      extra_locations: extraLocations,
+    });
+  }
+
+  return { ok: true, value: { valid, invalid } };
+}

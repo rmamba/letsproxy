@@ -60,3 +60,12 @@ create policy "servers: delete via parent" on public.upstream_servers
     exists (select 1 from public.upstreams u
             where u.id = upstream_id and u.user_id = auth.uid())
   );
+
+-- Grants -------------------------------------------------------------------
+-- RLS controls which rows; these GRANTs give the `authenticated` role
+-- table-level access (without them PostgREST returns "permission denied for
+-- table"). RLS then filters to the user's own rows. Least privilege: `anon`
+-- gets nothing, since upstreams are only managed while signed in.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.upstreams to authenticated;
+grant select, insert, update, delete on public.upstream_servers to authenticated;

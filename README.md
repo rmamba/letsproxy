@@ -51,9 +51,32 @@ file, so `lib/nginx.ts` validates names and addresses against strict
 allow-lists (no `;`, `{`, `}`, whitespace, or schemes) at the server-action
 boundary. This blocks config-injection before anything is stored.
 
+## Websites (dashboard)
+
+The dashboard is a sidebar layout (`app/dashboard/layout.tsx`) with three sections:
+
+- **Upstreams** (`/dashboard/upstreams`) — manage upstreams + servers, import JSON
+- **Websites** (`/dashboard/websites`) — virtual hosts that proxy a domain to an upstream
+- **nginx.conf** (`/dashboard/config`) — the full generated config (upstreams + server blocks)
+
+A website maps 1:1 onto an nginx `server { }` block. The settings form covers
+the typical parameters: domain + aliases, HTTP→HTTPS redirect, backend upstream
+(+ http/https), `proxy_next_upstream`, `proxy_redirect` / `proxy_buffering` /
+`proxy_ssl_verify`, `client_max_body_size`, read timeout, WebSocket support,
+`proxy_set_header` map, and extra path locations. Files:
+
+- `app/dashboard/websites/` — list, `new`, and `[id]` edit pages + `actions.ts`
+- `components/website-form.tsx` — the settings form
+- `lib/nginx.ts` — `renderWebsiteBlock` + the domain/header/size validators
+- `supabase/migrations/0003_websites.sql` — `websites` table + RLS + grants
+
+**Security:** every website value becomes an nginx directive, so domains,
+header names/values, sizes, timeouts, and location paths are validated against
+strict allow-lists in the server action before any write.
+
 ## Next steps (whenever you're ready)
 
-- Emit the stored upstreams into a real nginx config and reload nginx.
-- `/docs`, `/pricing` routes the nav already points to.
+- Import websites from a `frontends.json` export (same pattern as upstreams).
+- Emit the generated config to a real nginx instance and reload it.
 - Dockerfile + k8s manifests for deploy.
 
