@@ -1,0 +1,161 @@
+// Caddyfile generation from the same upstream + website data used for nginx.
+//
+// Caddy has no standalone named-upstream block: reverse_proxy takes backend
+// addresses directly. So each website's `backend` (an upstream name) is
+// resolved here to that upstream's server addresses and inlined. Caddy also
+// manages TLS and the HTTP->HTTPS redirect automatically, so there are no
+// listen/ssl/redirect blocks to emit.
+//
+// Values were validated on write (see lib/nginx.ts), so the strings placed
+// here are already free of brace/semicolon injection.
+
+import type { UpstreamWithServers, Website } from "@/lib/nginx";
+
+// nginx header value -> Caddy placeholder / literal.
+function caddyHeaderValue(v: string): string {
+  const whole: Record<string, string> = {
+    $host: "{host}",
+    $remote_addr: "{remote_host}",
+    $proxy_add_x_forwarded_for: "{http.request.header.X-Forwarded-For}",
+    $http_referer: "{header.Referer}",
+    $scheme: "{scheme}",
+    $request_uri: "{uri}",
+  };
+  if (whole[v]) return whole[v];
+  const m = v.match(/^\$http_([a-z_]+)$/);
+  if (m) {
+    const name = m[1]
+      .split("_")
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join("-");
+    return `{header.${name}}`;
+  }
+  if (v.startsWith("$")) return `{${v.slice(1)}}`;
+  return v; // literal, e.g. "on"
+}
+
+// nginx size "50m" -> Caddy "50MB".
+function caddySize(s: string | null): string | null {
+  if (!s) return null;
+  const m = s.match(/^(\d+)([kmg]?)$/i);
+  if (!m) return s;
+  const unit: Record<string, string> = { k: "KB", m: "MB", g: "GB", "": "B" };
+  return m[1] + (unit[m[2].toLowerCase()] ?? "B");
+}
+
+type UpstreamMap = Map<string, UpstreamWithServers>;
+
+function renderReverseProxy(
+  backend: string,
+  w: Website,
+  upstreams: UpstreamMap,
+  indent: string,
+): string[] {
+  const up = upstreams.get(backend);
+  if (!up || up.servers.length === 0) {
+    return [`${indent}# upstream "${backend}" has no servers defined`];
+  }
+
+  const scheme = w.proxy_pass_https ? "https://" : "";
+  const addrs = up.servers.map((s) => scheme + s.address).join(" ");
+
+  const inner: string[] = [];
+  if (w.websocket) {
+    inner.push(`${indent}    # websockets are proxied automatically`);
+  }
+  for (const [name, value] of Object.entries(w.proxy_set_header)) {
+    inner.push(`${indent}    header_up ${name} ${caddyHeaderValue(value)}`);
+  }
+  if (!w.proxy_buffering) {
+    inner.push(`${indent}    flush_interval -1`);
+  }
+
+  // transport block for https / insecure / read timeout
+  const transport: string[] = [];
+  if (w.proxy_pass_https && !w.proxy_ssl_verify) {
+    transport.push(`${indent}        tls_insecure_skip_verify`);
+  }
+  if (w.proxy_read_timeout) {
+    transport.push(`${indent}        read_timeout ${w.proxy_read_timeout}`);
+  }
+  if (transport.length > 0) {
+    inner.push(`${indent}    transport http {`, ...transport, `${indent}    }`);
+  }
+
+  if (inner.length === 0) {
+    return [`${indent}reverse_proxy ${addrs}`];
+  }
+  return [`${indent}reverse_proxy ${addrs} {`, ...inner, `${indent}}`];
+}
+
+function renderSite(w: Website, upstreams: UpstreamMap): string {
+  const addresses = [w.server_name, ...(w.aliases ?? [])].join(" ");
+  const lines: string[] = [];
+
+  if (w.template) lines.push(`# template: ${w.template}`);
+  if (!w.http_redirect) {
+    lines.push("# NOTE: Caddy auto-redirects HTTP->HTTPS; original httpRedirect was false");
+  }
+
+  lines.push(`${addresses} {`);
+
+  const size = caddySize(w.client_max_body_size);
+  if (size) {
+    lines.push("    request_body {", `        max_size ${size}`, "    }");
+  }
+
+  // extra locations become matched handle blocks, before the catch-all.
+  for (const loc of w.extra_locations ?? []) {
+    const matcher = `${loc.path}${loc.path.endsWith("*") ? "" : "*"}`;
+    // backendPath "/" => strip the prefix (handle_path); otherwise pass through.
+    const stripPrefix = loc.backendPath === "/";
+    const directive = stripPrefix ? "handle_path" : "handle";
+    lines.push(`    ${directive} ${matcher} {`);
+    if (!stripPrefix && loc.backendPath && loc.backendPath !== "") {
+      lines.push(
+        `        # nginx proxied to path ${loc.backendPath} — verify rewrite if needed`,
+      );
+    }
+    lines.push(...renderReverseProxy(loc.backend, w, upstreams, "        "));
+    lines.push("    }");
+  }
+
+  // catch-all "/"
+  lines.push(...renderReverseProxy(w.backend, w, upstreams, "    "));
+  lines.push("}");
+
+  return lines.join("\n");
+}
+
+export function renderCaddyfile(
+  upstreamList: UpstreamWithServers[],
+  websites: Website[],
+): string {
+  const upstreams: UpstreamMap = new Map(
+    upstreamList.map((u) => [u.name, u]),
+  );
+
+  const enabled = websites.filter((w) => w.enabled);
+  const disabled = websites.filter((w) => !w.enabled);
+
+  if (websites.length === 0) {
+    return "# No websites defined yet.";
+  }
+
+  const header =
+    "# Caddyfile generated by Let's Proxy\n" +
+    "# TLS certificates and HTTP->HTTPS redirects are handled automatically.\n";
+
+  const blocks =
+    enabled.length > 0
+      ? enabled.map((w) => renderSite(w, upstreams)).join("\n\n")
+      : "# No enabled websites.";
+
+  const footer =
+    disabled.length > 0
+      ? `\n\n# ${disabled.length} disabled site(s) not rendered: ` +
+        disabled.map((w) => w.server_name).join(", ")
+      : "";
+
+  return `${header}\n${blocks}${footer}`;
+}
