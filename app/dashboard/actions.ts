@@ -7,6 +7,7 @@ import {
   validateServerAddress,
   validateWeight,
   formatAddress,
+  parseImport,
 } from "@/lib/nginx";
 
 export type ActionState = { error?: string; ok?: boolean };
@@ -75,6 +76,80 @@ export async function addServer(
 
   revalidatePath("/dashboard");
   return { ok: true };
+}
+
+export type ImportState = {
+  error?: string;
+  ok?: boolean;
+  created?: string[];
+  skipped?: string[];
+  invalid?: { name: string; reason: string }[];
+};
+
+export async function importUpstreams(
+  _prev: ImportState,
+  formData: FormData,
+): Promise<ImportState> {
+  const { supabase, user } = await requireUser();
+
+  const parsed = parseImport(String(formData.get("payload") ?? ""));
+  if (!parsed.ok) return { error: parsed.error };
+
+  const { valid, invalid } = parsed.value;
+  if (valid.length === 0 && invalid.length === 0) {
+    return { error: "Nothing to import." };
+  }
+
+  // Skip any upstream whose name already exists for this user. The unique
+  // (user_id, name) constraint is the race-safe backstop if two imports run
+  // at once — a collision there is caught per-row below and reported skipped.
+  const { data: existingRows } = await supabase
+    .from("upstreams")
+    .select("name")
+    .eq("user_id", user.id);
+  const existing = new Set((existingRows ?? []).map((r) => r.name as string));
+
+  const created: string[] = [];
+  const skipped: string[] = valid
+    .filter((u) => existing.has(u.name))
+    .map((u) => u.name);
+
+  for (const u of valid) {
+    if (existing.has(u.name)) continue;
+
+    const { data: ins, error } = await supabase
+      .from("upstreams")
+      .insert({ user_id: user.id, name: u.name })
+      .select("id")
+      .single();
+
+    if (error || !ins) {
+      // 23505 = unique violation (created concurrently) — treat as skipped.
+      skipped.push(u.name);
+      continue;
+    }
+
+    const rows = u.addresses.map((address) => ({
+      upstream_id: ins.id as string,
+      address,
+      weight: null,
+    }));
+    const { error: serverErr } = await supabase
+      .from("upstream_servers")
+      .insert(rows);
+
+    if (serverErr) {
+      // Roll back the orphaned upstream so a retry is clean.
+      await supabase.from("upstreams").delete().eq("id", ins.id);
+      skipped.push(u.name);
+      continue;
+    }
+
+    created.push(u.name);
+  }
+
+  revalidatePath("/dashboard");
+  return { ok: true, created, skipped, invalid };
 }
 
 export async function deleteServer(formData: FormData): Promise<void> {

@@ -32,17 +32,19 @@ export type ValidationResult<T> =
 
 // --- Upstream name -------------------------------------------------------
 // nginx upstream names are used as `upstream <name> { }` and referenced by
-// `proxy_pass http://<name>`. Keep them to a conservative identifier set.
-const NAME_RE = /^[a-z][a-z0-9_]{1,62}$/;
+// `proxy_pass http://<name>`. nginx allows letters, digits, hyphens and
+// underscores; names are case-sensitive, so we preserve case. The charset is
+// still injection-safe (no braces, semicolons, whitespace, or dots).
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{1,62}$/;
 
 export function validateUpstreamName(raw: string): ValidationResult<string> {
-  const name = raw.trim().toLowerCase();
+  const name = raw.trim();
   if (!name) return { ok: false, error: "Enter a name." };
   if (!NAME_RE.test(name)) {
     return {
       ok: false,
       error:
-        "Use 2–63 chars: start with a letter, then lowercase letters, numbers, or underscores.",
+        "Use 2–63 chars: start with a letter, then letters, numbers, hyphens, or underscores.",
     };
   }
   return { ok: true, value: name };
@@ -164,4 +166,78 @@ export function renderNginxConfig(upstreams: UpstreamWithServers[]): string {
     return "# No upstreams defined yet.";
   }
   return upstreams.map(renderUpstreamBlock).join("\n\n");
+}
+
+// --- Import --------------------------------------------------------------
+// Parses the pasted JSON export, shaped as:
+//   { "<name>": { "servers": [{ "address": "1.2.3.4", "port": "8080" }],
+//                 "sticky": false } }
+// Every name and address goes through the same validators as manual entry,
+// so a malicious paste can't inject nginx directives. `sticky` is accepted
+// but ignored for now (not part of the schema yet).
+export type ParsedImportUpstream = { name: string; addresses: string[] };
+export type ImportParse = {
+  valid: ParsedImportUpstream[];
+  invalid: { name: string; reason: string }[];
+};
+
+export function parseImport(raw: string): ValidationResult<ImportParse> {
+  const text = raw.trim();
+  if (!text) return { ok: false, error: "Paste some JSON to import." };
+
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "That isn't valid JSON." };
+  }
+
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    return {
+      ok: false,
+      error: 'Expected an object keyed by upstream name, e.g. { "api": { "servers": [...] } }.',
+    };
+  }
+
+  const valid: ParsedImportUpstream[] = [];
+  const invalid: { name: string; reason: string }[] = [];
+
+  for (const [rawName, rawEntry] of Object.entries(data as Record<string, unknown>)) {
+    const nameCheck = validateUpstreamName(rawName);
+    if (!nameCheck.ok) {
+      invalid.push({ name: rawName, reason: nameCheck.error });
+      continue;
+    }
+
+    const entry = rawEntry as { servers?: unknown };
+    const servers = entry?.servers;
+    if (!Array.isArray(servers) || servers.length === 0) {
+      invalid.push({ name: rawName, reason: "No servers listed." });
+      continue;
+    }
+
+    const addresses: string[] = [];
+    let serverError: string | null = null;
+    for (const s of servers as Array<{ address?: unknown; port?: unknown }>) {
+      const host = typeof s?.address === "string" ? s.address.trim() : "";
+      const port =
+        s?.port === undefined || s?.port === null ? "" : String(s.port).trim();
+      const combined = port ? `${host}:${port}` : host;
+      const addrCheck = validateServerAddress(combined);
+      if (!addrCheck.ok) {
+        serverError = `${combined || "(empty)"} — ${addrCheck.error}`;
+        break;
+      }
+      addresses.push(formatAddress(addrCheck.value));
+    }
+
+    if (serverError) {
+      invalid.push({ name: rawName, reason: serverError });
+      continue;
+    }
+
+    valid.push({ name: nameCheck.value, addresses });
+  }
+
+  return { ok: true, value: { valid, invalid } };
 }

@@ -6,6 +6,7 @@ import {
   type UpstreamServer,
 } from "@/lib/nginx";
 import { CreateUpstreamForm } from "@/components/create-upstream-form";
+import { ImportUpstreams } from "@/components/import-upstreams";
 import { AddServerForm } from "@/components/add-server-form";
 import { CopyButton } from "@/components/copy-button";
 import { deleteServer, deleteUpstream } from "./actions";
@@ -72,6 +73,10 @@ export default async function DashboardPage() {
             <div className="mt-4">
               <CreateUpstreamForm />
             </div>
+          </div>
+
+          <div className="mt-4">
+            <ImportUpstreams />
           </div>
 
           <div className="mt-6 space-y-5">
