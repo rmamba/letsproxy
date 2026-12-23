@@ -84,6 +84,7 @@ export type ImportState = {
   created?: string[];
   skipped?: string[];
   invalid?: { name: string; reason: string }[];
+  failed?: { name: string; reason: string }[];
 };
 
 export async function importUpstreams(
@@ -100,19 +101,31 @@ export async function importUpstreams(
     return { error: "Nothing to import." };
   }
 
-  // Skip any upstream whose name already exists for this user. The unique
-  // (user_id, name) constraint is the race-safe backstop if two imports run
-  // at once — a collision there is caught per-row below and reported skipped.
-  const { data: existingRows } = await supabase
+  // Load existing names so true duplicates can be skipped. If this query
+  // itself errors, the table is almost certainly missing — surface that
+  // directly rather than letting every insert fail with a vague message.
+  const { data: existingRows, error: readErr } = await supabase
     .from("upstreams")
     .select("name")
     .eq("user_id", user.id);
+
+  if (readErr) {
+    return {
+      error:
+        `Couldn't read your upstreams: ${readErr.message}. ` +
+        `If this mentions a missing table, run the supabase/migrations/0001_upstreams.sql migration.`,
+    };
+  }
+
   const existing = new Set((existingRows ?? []).map((r) => r.name as string));
 
   const created: string[] = [];
+  // Genuine duplicates — names already in the DB.
   const skipped: string[] = valid
     .filter((u) => existing.has(u.name))
     .map((u) => u.name);
+  // Real insert failures, reported separately with their reason.
+  const failed: { name: string; reason: string }[] = [];
 
   for (const u of valid) {
     if (existing.has(u.name)) continue;
@@ -124,8 +137,12 @@ export async function importUpstreams(
       .single();
 
     if (error || !ins) {
-      // 23505 = unique violation (created concurrently) — treat as skipped.
-      skipped.push(u.name);
+      // 23505 = unique violation created concurrently — a real duplicate.
+      if (error?.code === "23505") {
+        skipped.push(u.name);
+      } else {
+        failed.push({ name: u.name, reason: error?.message ?? "Insert failed." });
+      }
       continue;
     }
 
@@ -141,7 +158,7 @@ export async function importUpstreams(
     if (serverErr) {
       // Roll back the orphaned upstream so a retry is clean.
       await supabase.from("upstreams").delete().eq("id", ins.id);
-      skipped.push(u.name);
+      failed.push({ name: u.name, reason: serverErr.message });
       continue;
     }
 
@@ -149,7 +166,7 @@ export async function importUpstreams(
   }
 
   revalidatePath("/dashboard");
-  return { ok: true, created, skipped, invalid };
+  return { ok: true, created, skipped, invalid, failed };
 }
 
 export async function deleteServer(formData: FormData): Promise<void> {

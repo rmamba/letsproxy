@@ -32,6 +32,7 @@ function Summary({ state }: { state: ImportState }) {
   const created = state.created ?? [];
   const skipped = state.skipped ?? [];
   const invalid = state.invalid ?? [];
+  const failed = state.failed ?? [];
 
   return (
     <div className="mt-4 space-y-3 text-sm">
@@ -47,7 +48,27 @@ function Summary({ state }: { state: ImportState }) {
             {invalid.length} invalid
           </span>
         )}
+        {failed.length > 0 && (
+          <span className="rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-red-300">
+            {failed.length} failed
+          </span>
+        )}
       </div>
+
+      {failed.length > 0 && (
+        <details className="text-red-300" open>
+          <summary className="cursor-pointer text-xs uppercase tracking-[0.15em]">
+            Failed
+          </summary>
+          <ul className="mt-1.5 space-y-1 font-mono text-[12px]">
+            {failed.map((f) => (
+              <li key={f.name}>
+                <span className="text-paper">{f.name}</span> — {f.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {skipped.length > 0 && (
         <details className="text-mist">
