@@ -1,0 +1,78 @@
+// Single source of truth for landing-page copy.
+// Edit here — the components read everything from this object.
+
+export const siteConfig = {
+  name: "Let's Proxy",
+  // shown as "lets-proxy" in mono / route contexts
+  handle: "lets-proxy",
+
+  hero: {
+    eyebrow: "reverse proxy · automatic TLS · zero yak-shaving",
+    headline: "Route any request. Skip the config.",
+    subhead:
+      "Let's Proxy is a self-configuring reverse proxy for developers. Point a hostname at your service and it handles routing, certificates, and health checks for you — no nginx files, no renewal cron jobs, no 2 a.m. pages.",
+    primaryCta: { label: "Log in", href: "/login" },
+    secondaryCta: { label: "Read the docs", href: "/docs" },
+  },
+
+  // The animated request route in the hero
+  route: {
+    from: "curl api.acme.dev",
+    node: "lets-proxy",
+    to: "10.0.0.4:8080",
+  },
+
+  features: [
+    {
+      title: "Automatic TLS",
+      body: "Certificates are issued and renewed for you. Every route is HTTPS, always current, nothing to remember.",
+    },
+    {
+      title: "One-line routing",
+      body: "Map a hostname to an upstream with a single command. Changes propagate in seconds, not deploys.",
+    },
+    {
+      title: "Health-aware",
+      body: "Dead upstreams drop out of rotation on their own and traffic reroutes before anyone notices.",
+    },
+  ],
+
+  // A concrete "show, don't tell" snippet
+  snippet: {
+    caption: "One command to put a service behind a proxied, TLS-terminated hostname.",
+    lines: [
+      { text: "$ lets-proxy add api.acme.dev --upstream 10.0.0.4:8080", tone: "cmd" },
+      { text: "→ route created", tone: "ok" },
+      { text: "→ certificate issued for api.acme.dev", tone: "ok" },
+      { text: "→ live in 4s", tone: "ok" },
+    ],
+  },
+
+  nav: [
+    { label: "Docs", href: "/docs" },
+    { label: "Pricing", href: "/pricing" },
+  ],
+
+  footer: {
+    tagline: "A reverse proxy that configures itself.",
+    columns: [
+      {
+        heading: "Product",
+        links: [
+          { label: "Docs", href: "/docs" },
+          { label: "Pricing", href: "/pricing" },
+          { label: "Status", href: "/status" },
+        ],
+      },
+      {
+        heading: "Company",
+        links: [
+          { label: "About", href: "/about" },
+          { label: "Contact", href: "/contact" },
+        ],
+      },
+    ],
+  },
+} as const;
+
+export type SiteConfig = typeof siteConfig;

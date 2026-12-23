@@ -1,0 +1,109 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Cold infrastructure, warm signal */
+  --ink: #08131a;
+  --ink-2: #0c1b24;
+  --ink-3: #0f2430;
+  --line: #17303b;
+  --mist: #8aa0ab;
+  --paper: #e9f2f2;
+  --amber: #ffb020;
+  --amber-soft: #ffd584;
+  --teal: #4fd1c5;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--ink);
+    color: var(--paper);
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  /* Faint routing grid — the surface a proxy sits on */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, var(--line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+    background-size: 72px 72px;
+    opacity: 0.25;
+    -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 0%, transparent 75%);
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 0%, transparent 75%);
+  }
+
+  ::selection {
+    background: var(--amber);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+/* ---- Signature: the request route ---- */
+.relay-node {
+  animation: relay-glow 3.2s ease-in-out infinite;
+}
+
+.route-pulse {
+  animation: route-travel 3.2s ease-in-out infinite;
+}
+
+@keyframes route-travel {
+  0% {
+    left: 0;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  50% {
+    left: calc(50% - 4px);
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes relay-glow {
+  0%,
+  40%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 176, 32, 0);
+    border-color: var(--line);
+  }
+  50% {
+    box-shadow: 0 0 22px 2px rgba(255, 176, 32, 0.45);
+    border-color: var(--amber);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .relay-node,
+  .route-pulse {
+    animation: none;
+  }
+  .route-pulse {
+    display: none;
+  }
+}

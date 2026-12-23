@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Let's Proxy — preview</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              ink: "#08131a",
+              "ink-2": "#0c1b24",
+              "ink-3": "#0f2430",
+              line: "#17303b",
+              mist: "#8aa0ab",
+              paper: "#e9f2f2",
+              amber: "#ffb020",
+              teal: "#4fd1c5",
+            },
+            fontFamily: {
+              display: ["'Space Grotesk'", "sans-serif"],
+              sans: ["Inter", "sans-serif"],
+              mono: ["'JetBrains Mono'", "monospace"],
+            },
+            maxWidth: { page: "72rem" },
+          },
+        },
+      };
+    </script>
+    <style>
+      body {
+        background: #08131a;
+        color: #e9f2f2;
+        font-family: Inter, sans-serif;
+      }
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background-image: linear-gradient(to right, #17303b 1px, transparent 1px),
+          linear-gradient(to bottom, #17303b 1px, transparent 1px);
+        background-size: 72px 72px;
+        opacity: 0.25;
+        -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 0%, transparent 75%);
+        mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 0%, transparent 75%);
+      }
+      ::selection { background: #ffb020; color: #08131a; }
+      .relay-node { animation: relay-glow 3.2s ease-in-out infinite; }
+      .route-pulse { animation: route-travel 3.2s ease-in-out infinite; }
+      @keyframes route-travel {
+        0% { left: 0; opacity: 0; }
+        8% { opacity: 1; }
+        50% { left: calc(50% - 4px); opacity: 1; }
+        92% { opacity: 1; }
+        100% { left: 100%; opacity: 0; }
+      }
+      @keyframes relay-glow {
+        0%, 40%, 100% { box-shadow: 0 0 0 0 rgba(255,176,32,0); border-color: #17303b; }
+        50% { box-shadow: 0 0 22px 2px rgba(255,176,32,0.45); border-color: #ffb020; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .relay-node, .route-pulse { animation: none; }
+        .route-pulse { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- header -->
+    <header class="relative z-10">
+      <div class="mx-auto flex h-16 max-w-page items-center justify-between px-6">
+        <span class="inline-flex items-center gap-2.5">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
+            <path d="M1 11h6M15 11h6" stroke="#8aa0ab" stroke-width="1.5" stroke-linecap="round" />
+            <circle cx="11" cy="11" r="4.25" stroke="#ffb020" stroke-width="1.5" />
+            <circle cx="11" cy="11" r="1.5" fill="#ffb020" />
+          </svg>
+          <span class="font-display text-[15px] font-semibold tracking-tight text-paper">Let's Proxy</span>
+        </span>
+        <nav class="flex items-center gap-2">
+          <a href="#" class="hidden rounded-md px-3 py-2 text-sm text-mist hover:text-paper sm:inline-block">Docs</a>
+          <a href="#" class="hidden rounded-md px-3 py-2 text-sm text-mist hover:text-paper sm:inline-block">Pricing</a>
+          <a href="#" class="ml-1 inline-flex items-center rounded-md border border-line bg-ink-2 px-4 py-2 text-sm font-medium text-paper hover:border-amber hover:text-amber">Log in</a>
+        </nav>
+      </div>
+      <div class="mx-auto max-w-page px-6"><div class="h-px w-full bg-line"></div></div>
+    </header>
+
+    <!-- hero -->
+    <section class="relative z-10">
+      <div class="mx-auto grid max-w-page items-center gap-12 px-6 py-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:py-28">
+        <div>
+          <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-amber">reverse proxy · automatic TLS · zero yak-shaving</p>
+          <h1 class="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight text-paper sm:text-5xl lg:text-6xl">Route any request. Skip the config.</h1>
+          <p class="mt-6 max-w-xl text-lg leading-relaxed text-mist">Let's Proxy is a self-configuring reverse proxy for developers. Point a hostname at your service and it handles routing, certificates, and health checks for you — no nginx files, no renewal cron jobs, no 2 a.m. pages.</p>
+          <div class="mt-9 flex flex-wrap items-center gap-3">
+            <a href="#" class="inline-flex items-center rounded-md bg-amber px-6 py-3 text-sm font-semibold text-ink hover:-translate-y-0.5 transition-transform">Log in</a>
+            <a href="#" class="inline-flex items-center rounded-md border border-line px-6 py-3 text-sm font-medium text-paper hover:border-mist">Read the docs</a>
+          </div>
+        </div>
+        <div class="lg:pl-4">
+          <div class="rounded-xl border border-line bg-ink-2/70 p-5 backdrop-blur-sm sm:p-6">
+            <div class="mb-4 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-mist">
+              <span class="h-1.5 w-1.5 rounded-full bg-teal"></span>live route
+            </div>
+            <div class="flex items-center justify-between gap-3 font-mono text-[13px]">
+              <span class="truncate text-mist">curl api.acme.dev</span>
+              <span class="relay-node inline-flex shrink-0 items-center gap-2 rounded-md border border-line bg-ink-3 px-3 py-1.5 text-amber">
+                <span class="h-1.5 w-1.5 rounded-full bg-amber"></span>lets-proxy
+              </span>
+              <span class="truncate text-right text-mist">10.0.0.4:8080</span>
+            </div>
+            <div class="relative mt-4 h-px w-full bg-line">
+              <span class="route-pulse absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber" style="box-shadow:0 0 12px 2px rgba(255,176,32,0.7)"></span>
+            </div>
+            <div class="mt-3 flex justify-between font-mono text-[11px] text-mist/70">
+              <span>client</span><span>proxy · TLS</span><span>upstream</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- features -->
+    <section class="relative z-10 border-t border-line">
+      <div class="mx-auto grid max-w-page px-6 py-16 sm:grid-cols-3">
+        <div class="px-0 py-6 sm:px-8">
+          <div class="mb-4 flex items-center gap-2"><span class="h-2 w-2 rounded-full border border-amber"></span><span class="h-px w-6 bg-line"></span></div>
+          <h3 class="font-display text-lg font-semibold text-paper">Automatic TLS</h3>
+          <p class="mt-2 text-sm leading-relaxed text-mist">Certificates are issued and renewed for you. Every route is HTTPS, always current, nothing to remember.</p>
+        </div>
+        <div class="px-0 py-6 sm:border-l sm:border-line sm:px-8">
+          <div class="mb-4 flex items-center gap-2"><span class="h-2 w-2 rounded-full border border-amber"></span><span class="h-px w-6 bg-line"></span></div>
+          <h3 class="font-display text-lg font-semibold text-paper">One-line routing</h3>
+          <p class="mt-2 text-sm leading-relaxed text-mist">Map a hostname to an upstream with a single command. Changes propagate in seconds, not deploys.</p>
+        </div>
+        <div class="px-0 py-6 sm:border-l sm:border-line sm:px-8">
+          <div class="mb-4 flex items-center gap-2"><span class="h-2 w-2 rounded-full border border-amber"></span><span class="h-px w-6 bg-line"></span></div>
+          <h3 class="font-display text-lg font-semibold text-paper">Health-aware</h3>
+          <p class="mt-2 text-sm leading-relaxed text-mist">Dead upstreams drop out of rotation on their own and traffic reroutes before anyone notices.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- snippet -->
+    <section class="relative z-10 border-t border-line">
+      <div class="mx-auto max-w-page px-6 py-16">
+        <div class="mx-auto max-w-2xl">
+          <p class="text-center text-sm text-mist">One command to put a service behind a proxied, TLS-terminated hostname.</p>
+          <div class="mt-5 overflow-hidden rounded-xl border border-line bg-ink-2">
+            <div class="flex items-center gap-1.5 border-b border-line px-4 py-3">
+              <span class="h-2.5 w-2.5 rounded-full bg-line"></span>
+              <span class="h-2.5 w-2.5 rounded-full bg-line"></span>
+              <span class="h-2.5 w-2.5 rounded-full bg-line"></span>
+              <span class="ml-3 font-mono text-[11px] text-mist">terminal</span>
+            </div>
+            <pre class="overflow-x-auto p-5 font-mono text-[13px] leading-relaxed"><div class="text-paper">$ lets-proxy add api.acme.dev --upstream 10.0.0.4:8080</div><div class="text-teal">→ route created</div><div class="text-teal">→ certificate issued for api.acme.dev</div><div class="text-teal">→ live in 4s</div></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- footer -->
+    <footer class="relative z-10 border-t border-line">
+      <div class="mx-auto grid max-w-page gap-10 px-6 py-14 sm:grid-cols-[1.4fr_1fr_1fr]">
+        <div>
+          <span class="inline-flex items-center gap-2.5">
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
+              <path d="M1 11h6M15 11h6" stroke="#8aa0ab" stroke-width="1.5" stroke-linecap="round" />
+              <circle cx="11" cy="11" r="4.25" stroke="#ffb020" stroke-width="1.5" />
+              <circle cx="11" cy="11" r="1.5" fill="#ffb020" />
+            </svg>
+            <span class="font-display text-[15px] font-semibold tracking-tight text-paper">Let's Proxy</span>
+          </span>
+          <p class="mt-4 max-w-xs text-sm text-mist">A reverse proxy that configures itself.</p>
+          <a href="#" class="mt-5 inline-flex items-center rounded-md border border-line px-4 py-2 text-sm font-medium text-paper hover:border-amber hover:text-amber">Log in</a>
+        </div>
+        <div>
+          <h4 class="font-mono text-[11px] uppercase tracking-[0.18em] text-mist">Product</h4>
+          <ul class="mt-4 space-y-2.5">
+            <li><a href="#" class="text-sm text-mist hover:text-paper">Docs</a></li>
+            <li><a href="#" class="text-sm text-mist hover:text-paper">Pricing</a></li>
+            <li><a href="#" class="text-sm text-mist hover:text-paper">Status</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4 class="font-mono text-[11px] uppercase tracking-[0.18em] text-mist">Company</h4>
+          <ul class="mt-4 space-y-2.5">
+            <li><a href="#" class="text-sm text-mist hover:text-paper">About</a></li>
+            <li><a href="#" class="text-sm text-mist hover:text-paper">Contact</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="mx-auto max-w-page px-6 pb-10">
+        <div class="border-t border-line pt-6 font-mono text-xs text-mist">© 2026 Let's Proxy. All rights reserved.</div>
+      </div>
+    </footer>
+  </body>
+</html>

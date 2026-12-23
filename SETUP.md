@@ -1,0 +1,72 @@
+# Auth setup — Google login (Supabase)
+
+Google is used **only to sign users in**. No Google data is stored, no provider
+tokens are requested, and there's no custom database schema to run.
+
+## 1. Supabase project
+
+1. Create a project at https://supabase.com.
+2. **Project Settings -> API** — copy into `.env.local` (see `.env.local.example`):
+   - **Project URL** -> `NEXT_PUBLIC_SUPABASE_URL`
+   - **anon public** key -> `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+3. Set `NEXT_PUBLIC_SITE_URL` to your app's base URL (`http://localhost:3000` in dev).
+
+There is **no** service-role key here by design — the app never needs to bypass
+row-level security.
+
+## 2. Google OAuth credentials
+
+1. In **Google Cloud Console -> APIs & Services -> Credentials**, create an
+   **OAuth client ID** of type **Web application**.
+2. Under **Authorized redirect URIs**, add your Supabase callback:
+   ```
+   https://YOUR-PROJECT.supabase.co/auth/v1/callback
+   ```
+   (Exact value is shown in Supabase -> Authentication -> Providers -> Google.)
+3. Configure the **OAuth consent screen** (external). The default `email` /
+   `profile` scopes are all that's needed to identify a user — you don't need
+   any additional scopes.
+
+## 3. Enable Google in Supabase
+
+1. Supabase -> Authentication -> Providers -> Google -> enable, paste the
+   Client ID and secret, save.
+2. Supabase -> Authentication -> URL Configuration:
+   - **Site URL**: `http://localhost:3000` (dev) — change for prod.
+   - **Redirect URLs**: add `http://localhost:3000/auth/callback` and your
+     production `/auth/callback`.
+
+## 4. Run
+
+```bash
+npm install
+npm run dev
+```
+
+`/login` -> Continue with Google -> you land on `/dashboard`.
+
+---
+
+## How it works (all server-side)
+
+- `app/login/actions.ts` — a **server action** starts the OAuth flow. The PKCE
+  code verifier is written to an httpOnly cookie; the browser only gets a
+  redirect to Google. No client-side Supabase code exists.
+- `app/auth/callback/route.ts` — exchanges the returned code for a Supabase
+  session (httpOnly cookie). It reads no provider tokens.
+- `middleware.ts` — refreshes the session on every request and redirects
+  unauthenticated users away from `/dashboard`.
+- `app/auth/signout/route.ts` — clears the session.
+
+## Security posture
+
+- **No Google data stored.** No refresh token is even requested (no offline
+  access), so there's nothing sensitive to leak and no token table to protect.
+- **Session is httpOnly.** The auth cookie can't be read by client-side JS,
+  which mitigates token theft via XSS.
+- **No service-role key.** The only Supabase key in the app is the anon key,
+  which is public by design and constrained by row-level security.
+- **Open-redirect safe.** The `?next=` parameter is validated to be a
+  relative, same-site path before any redirect.
+- **Email arrives pre-verified** from Google, so there's no verification step
+  to build or bypass.
