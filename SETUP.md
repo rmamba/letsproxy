@@ -46,6 +46,8 @@ Run the migrations in `supabase/migrations/` in order, in the Supabase
 - `0003_websites.sql` — `websites` table, RLS, grants
 - `0004_templates.sql` — `templates` table, RLS, grants
 - `0005_settings.sql` — `caddy_settings` table (deny-all; service-role only)
+- `0006_webhook_api.sql` — webhook + config-API-key columns on `caddy_settings`
+- `0007_service_role_grants.sql` — grants the data tables to `service_role` (the config API / webhook read as service_role; without this they return empty)
 
 Each table enables RLS **and** grants the `authenticated` role access — both
 are required, or the Data API returns `permission denied for table …`.

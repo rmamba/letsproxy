@@ -1,49 +1,22 @@
 "use server";
 
+import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  renderCaddyfile,
-} from "@/lib/caddy";
-import {
-  type UpstreamWithServers,
-  type UpstreamServer,
-  type Website,
-} from "@/lib/nginx";
-import { buildTemplateMap, type TemplateConfig } from "@/lib/templates";
 import { unifiedDiff } from "@/lib/diff";
+import { buildConfigs } from "@/lib/config";
+import { fetchWithTimeout, describeFetchError } from "@/lib/http";
 
 export type SettingsState = {
   error?: string;
   ok?: boolean;
   message?: string;
   diff?: string;
+  apiKey?: string; // shown once, right after generation
 };
 
 type SupabaseServer = Awaited<ReturnType<typeof createClient>>;
-
-// Build the Caddyfile from a user's current data (RLS-scoped reads).
-async function buildCaddyfile(supabase: SupabaseServer): Promise<string> {
-  const [{ data: upstreamData }, { data: websiteData }, { data: templateData }] =
-    await Promise.all([
-      supabase.from("upstreams").select("*, upstream_servers(*)"),
-      supabase.from("websites").select("*"),
-      supabase.from("templates").select("name, config"),
-    ]);
-
-  const upstreams: UpstreamWithServers[] = (upstreamData ?? []).map((u) => {
-    const { upstream_servers, ...rest } = u as typeof u & {
-      upstream_servers: UpstreamServer[];
-    };
-    return { ...rest, servers: upstream_servers ?? [] } as UpstreamWithServers;
-  });
-  const websites = (websiteData ?? []) as Website[];
-  const templates = buildTemplateMap(
-    (templateData ?? []) as { name: string; config: TemplateConfig }[],
-  );
-  return renderCaddyfile(upstreams, websites, templates);
-}
 
 function adminEndpoint(base: string, path: string): string | null {
   try {
@@ -141,14 +114,14 @@ export async function pushCaddyConfig(
     return { error: "Set the Caddy admin URL first, then save." };
   }
 
-  const caddyfile = await buildCaddyfile(supabase);
+  const { caddy: caddyfile } = await buildConfigs(supabase, user.id);
   const auth = settings.auth_header as string | null;
 
   const endpoint = adminEndpoint(settings.admin_url as string, "/load");
   if (!endpoint) return { error: "Stored admin URL is invalid. Re-save it." };
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetchWithTimeout(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "text/caddyfile",
@@ -168,15 +141,21 @@ export async function pushCaddyConfig(
     }
     return { ok: true, message: `Config pushed to Caddy (HTTP ${res.status}).` };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown error";
-    return { error: `Couldn't reach Caddy at ${settings.admin_url}: ${msg}` };
+    return {
+      error: `Couldn't reach Caddy at ${settings.admin_url}: ${describeFetchError(e)}`,
+    };
   }
 }
 
 // Read-only connection + settings for the probe/diff actions.
 async function loadConnection(): Promise<
   | { error: SettingsState }
-  | { supabase: SupabaseServer; adminUrl: string; auth: string | null }
+  | {
+      supabase: SupabaseServer;
+      userId: string;
+      adminUrl: string;
+      auth: string | null;
+    }
 > {
   const { supabase, user } = await requireUser();
   let admin;
@@ -195,6 +174,7 @@ async function loadConnection(): Promise<
   }
   return {
     supabase,
+    userId: user.id,
     adminUrl: settings.admin_url as string,
     auth: (settings.auth_header as string | null) ?? null,
   };
@@ -215,7 +195,7 @@ export async function testConnection(
     : {};
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetchWithTimeout(endpoint, {
       headers: authHeaders,
       cache: "no-store",
     });
@@ -236,8 +216,9 @@ export async function testConnection(
       }`,
     };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown error";
-    return { error: `Couldn't reach Caddy at ${conn.adminUrl}: ${msg}` };
+    return {
+      error: `Couldn't reach Caddy at ${conn.adminUrl}: ${describeFetchError(e)}`,
+    };
   }
 }
 
@@ -248,7 +229,7 @@ export async function diffConfig(
   const conn = await loadConnection();
   if ("error" in conn) return conn.error;
 
-  const caddyfile = await buildCaddyfile(conn.supabase);
+  const { caddy: caddyfile } = await buildConfigs(conn.supabase, conn.userId);
 
   const currentUrl = adminEndpoint(conn.adminUrl, "/config/");
   const adaptUrl = adminEndpoint(conn.adminUrl, "/adapt");
@@ -263,8 +244,8 @@ export async function diffConfig(
   let adaptedJson: unknown;
   try {
     const [curRes, adaptRes] = await Promise.all([
-      fetch(currentUrl, { headers: authHeaders, cache: "no-store" }),
-      fetch(adaptUrl, {
+      fetchWithTimeout(currentUrl, { headers: authHeaders, cache: "no-store" }),
+      fetchWithTimeout(adaptUrl, {
         method: "POST",
         headers: { "Content-Type": "text/caddyfile", ...authHeaders },
         body: caddyfile,
@@ -289,8 +270,9 @@ export async function diffConfig(
     const adapted = (await adaptRes.json()) as { result?: unknown };
     adaptedJson = adapted.result ?? null;
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown error";
-    return { error: `Couldn't reach Caddy at ${conn.adminUrl}: ${msg}` };
+    return {
+      error: `Couldn't reach Caddy at ${conn.adminUrl}: ${describeFetchError(e)}`,
+    };
   }
 
   const current = currentJson ? JSON.stringify(currentJson, null, 2) : "";
@@ -305,4 +287,174 @@ export async function diffConfig(
     message: "Differences between the running config and a push:",
     diff: text,
   };
+}
+
+// =========================================================================
+// Webhook + config API key
+// =========================================================================
+
+export async function saveWebhook(
+  _prev: SettingsState,
+  formData: FormData,
+): Promise<SettingsState> {
+  const { user } = await requireUser();
+
+  const url = String(formData.get("webhook_url") ?? "").trim();
+  if (url) {
+    try {
+      const u = new URL(url);
+      if (u.protocol !== "http:" && u.protocol !== "https:") {
+        return { error: "Webhook URL must start with http:// or https://." };
+      }
+    } catch {
+      return { error: "Webhook URL isn't a valid URL." };
+    }
+  }
+
+  const newSecret = String(formData.get("webhook_secret") ?? "").trim();
+  const removeSecret = formData.get("remove_webhook_secret") === "on";
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return serviceMissing();
+  }
+
+  const row: Record<string, unknown> = {
+    user_id: user.id,
+    webhook_url: url || null,
+    updated_at: new Date().toISOString(),
+  };
+  if (removeSecret) row.webhook_secret = null;
+  else if (newSecret) row.webhook_secret = newSecret;
+
+  const { error } = await admin
+    .from("caddy_settings")
+    .upsert(row, { onConflict: "user_id" });
+  if (error) return { error: `Couldn't save: ${error.message}` };
+
+  revalidatePath("/dashboard/settings");
+  return { ok: true, message: "Webhook settings saved." };
+}
+
+export async function pushToWebhook(
+  _prev: SettingsState,
+  _formData: FormData,
+): Promise<SettingsState> {
+  const { supabase, user } = await requireUser();
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return serviceMissing();
+  }
+
+  const { data: settings } = await admin
+    .from("caddy_settings")
+    .select("webhook_url, webhook_secret")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (!settings?.webhook_url) {
+    return { error: "Set a webhook URL first, then save." };
+  }
+
+  const { caddy, nginx } = await buildConfigs(supabase, user.id);
+  const body = JSON.stringify({
+    caddyfile: caddy,
+    nginx,
+    generatedAt: new Date().toISOString(),
+  });
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "User-Agent": "lets-proxy-webhook/1",
+  };
+  // HMAC-SHA256 so the receiver can verify the payload is genuine.
+  if (settings.webhook_secret) {
+    const sig = crypto
+      .createHmac("sha256", settings.webhook_secret as string)
+      .update(body)
+      .digest("hex");
+    headers["X-LetsProxy-Signature"] = `sha256=${sig}`;
+  }
+
+  try {
+    const res = await fetchWithTimeout(settings.webhook_url as string, {
+      method: "POST",
+      headers,
+      body,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300);
+      return {
+        error: `Webhook returned ${res.status} ${res.statusText}${
+          detail ? `: ${detail}` : ""
+        }`,
+      };
+    }
+    return { ok: true, message: `Config sent to webhook (HTTP ${res.status}).` };
+  } catch (e) {
+    return { error: `Couldn't reach the webhook: ${describeFetchError(e)}` };
+  }
+}
+
+export async function generateApiKey(
+  _prev: SettingsState,
+  _formData: FormData,
+): Promise<SettingsState> {
+  const { user } = await requireUser();
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return serviceMissing();
+  }
+
+  // 32 random bytes, shown once. Only the hash is stored.
+  const key = `lpk_${crypto.randomBytes(32).toString("hex")}`;
+  const hash = crypto.createHash("sha256").update(key).digest("hex");
+  const prefix = key.slice(0, 12);
+
+  const { error } = await admin.from("caddy_settings").upsert(
+    {
+      user_id: user.id,
+      api_key_hash: hash,
+      api_key_prefix: prefix,
+      api_key_created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id" },
+  );
+  if (error) return { error: `Couldn't save: ${error.message}` };
+
+  revalidatePath("/dashboard/settings");
+  return {
+    ok: true,
+    message: "API key generated — copy it now; it won't be shown again.",
+    apiKey: key,
+  };
+}
+
+export async function revokeApiKey(_formData: FormData): Promise<void> {
+  const { user } = await requireUser();
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return;
+  }
+  await admin
+    .from("caddy_settings")
+    .update({
+      api_key_hash: null,
+      api_key_prefix: null,
+      api_key_created_at: null,
+    })
+    .eq("user_id", user.id);
+  revalidatePath("/dashboard/settings");
 }

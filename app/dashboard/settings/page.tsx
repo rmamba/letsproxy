@@ -10,17 +10,30 @@ export default async function SettingsPage() {
 
   let adminUrl = "";
   let hasToken = false;
+  let webhookUrl = "";
+  let hasWebhookSecret = false;
+  let apiKeyPrefix: string | null = null;
+  let apiKeyCreatedAt: string | null = null;
   let serviceConfigured = true;
+
+  // The app's own base URL, for the example curl in the API section.
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "";
 
   try {
     const admin = createAdminClient();
     const { data } = await admin
       .from("caddy_settings")
-      .select("admin_url, auth_header")
+      .select(
+        "admin_url, auth_header, webhook_url, webhook_secret, api_key_prefix, api_key_created_at",
+      )
       .eq("user_id", user!.id)
       .maybeSingle();
     adminUrl = (data?.admin_url as string) ?? "";
     hasToken = Boolean(data?.auth_header);
+    webhookUrl = (data?.webhook_url as string) ?? "";
+    hasWebhookSecret = Boolean(data?.webhook_secret);
+    apiKeyPrefix = (data?.api_key_prefix as string) ?? null;
+    apiKeyCreatedAt = (data?.api_key_created_at as string) ?? null;
   } catch {
     serviceConfigured = false;
   }
@@ -43,7 +56,15 @@ export default async function SettingsPage() {
         </p>
       )}
 
-      <CaddySettingsForm adminUrl={adminUrl} hasToken={hasToken} />
+      <CaddySettingsForm
+        adminUrl={adminUrl}
+        hasToken={hasToken}
+        webhookUrl={webhookUrl}
+        hasWebhookSecret={hasWebhookSecret}
+        apiKeyPrefix={apiKeyPrefix}
+        apiKeyCreatedAt={apiKeyCreatedAt}
+        siteUrl={siteUrl}
+      />
     </div>
   );
 }

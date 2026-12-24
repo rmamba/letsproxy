@@ -6,8 +6,13 @@ import {
   pushCaddyConfig,
   testConnection,
   diffConfig,
+  saveWebhook,
+  pushToWebhook,
+  generateApiKey,
+  revokeApiKey,
   type SettingsState,
 } from "@/app/dashboard/settings/actions";
+import { CopyButton } from "@/components/copy-button";
 
 const field =
   "w-full rounded-md border border-line bg-ink-3 px-3 py-2 font-mono text-sm text-paper placeholder:text-mist/40 focus:border-amber";
@@ -93,9 +98,19 @@ function Result({ state }: { state: SettingsState }) {
 export function CaddySettingsForm({
   adminUrl,
   hasToken,
+  webhookUrl,
+  hasWebhookSecret,
+  apiKeyPrefix,
+  apiKeyCreatedAt,
+  siteUrl,
 }: {
   adminUrl: string;
   hasToken: boolean;
+  webhookUrl: string;
+  hasWebhookSecret: boolean;
+  apiKeyPrefix: string | null;
+  apiKeyCreatedAt: string | null;
+  siteUrl: string;
 }) {
   const [saveState, saveAction] = useFormState(
     saveCaddySettings,
@@ -110,6 +125,20 @@ export function CaddySettingsForm({
     {} as SettingsState,
   );
   const [diffState, diffAction] = useFormState(diffConfig, {} as SettingsState);
+  const [webhookSaveState, webhookSaveAction] = useFormState(
+    saveWebhook,
+    {} as SettingsState,
+  );
+  const [webhookPushState, webhookPushAction] = useFormState(
+    pushToWebhook,
+    {} as SettingsState,
+  );
+  const [apiKeyState, apiKeyAction] = useFormState(
+    generateApiKey,
+    {} as SettingsState,
+  );
+
+  const apiBase = siteUrl || "https://your-domain";
 
   return (
     <div className="max-w-xl space-y-6">
@@ -197,6 +226,135 @@ export function CaddySettingsForm({
         </div>
         <Result state={diffState} />
         <Result state={pushState} />
+      </section>
+
+      {/* Webhook */}
+      <section className="rounded-xl border border-line bg-ink-2/70 p-5">
+        <h2 className="font-display text-sm font-semibold text-paper">Webhook</h2>
+        <p className="mt-1 text-sm text-mist">
+          Instead of pushing to Caddy directly, send the generated config to your
+          own endpoint and apply it however you like. The POST body is{" "}
+          <span className="font-mono">{"{ caddyfile, nginx, generatedAt }"}</span>;
+          if you set a secret it&apos;s signed as{" "}
+          <span className="font-mono">X-LetsProxy-Signature: sha256=…</span>.
+        </p>
+
+        <form action={webhookSaveAction} className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="webhook_url" className={label}>
+              Webhook URL
+            </label>
+            <input
+              id="webhook_url"
+              name="webhook_url"
+              defaultValue={webhookUrl}
+              placeholder="https://ops.example.com/hooks/caddy"
+              autoComplete="off"
+              spellCheck={false}
+              className={`mt-1.5 ${field}`}
+            />
+          </div>
+          <div>
+            <label htmlFor="webhook_secret" className={label}>
+              Signing secret{" "}
+              <span className="normal-case text-mist/60">(optional)</span>
+            </label>
+            <input
+              id="webhook_secret"
+              name="webhook_secret"
+              type="password"
+              autoComplete="off"
+              placeholder={
+                hasWebhookSecret
+                  ? "•••••• (saved — leave blank to keep)"
+                  : "a shared secret for HMAC signing"
+              }
+              className={`mt-1.5 ${field}`}
+            />
+            <label className="mt-2 flex items-center gap-2 text-xs text-mist">
+              <input
+                type="checkbox"
+                name="remove_webhook_secret"
+                className="h-3.5 w-3.5 accent-amber"
+              />
+              Remove saved secret
+            </label>
+          </div>
+          <SaveButton />
+          <Result state={webhookSaveState} />
+        </form>
+
+        <form action={webhookPushAction} className="mt-4 border-t border-line pt-4">
+          <ActionButton idle="Send config to webhook" busy="Sending…" />
+          <Result state={webhookPushState} />
+        </form>
+      </section>
+
+      {/* Config API */}
+      <section className="rounded-xl border border-line bg-ink-2/70 p-5">
+        <h2 className="font-display text-sm font-semibold text-paper">
+          Config API
+        </h2>
+        <p className="mt-1 text-sm text-mist">
+          Fetch the raw config from a server with an API key. Works with GET or
+          POST; the key goes in a header — there is no unauthenticated access, so
+          the config isn&apos;t exposed publicly.
+        </p>
+
+        {apiKeyPrefix ? (
+          <p className="mt-3 font-mono text-[12px] text-mist">
+            Active key: <span className="text-paper">{apiKeyPrefix}…</span>
+            {apiKeyCreatedAt && (
+              <span className="text-mist/60">
+                {"  "}created {new Date(apiKeyCreatedAt).toLocaleDateString()}
+              </span>
+            )}
+          </p>
+        ) : (
+          <p className="mt-3 text-sm text-mist/70">No API key yet.</p>
+        )}
+
+        {apiKeyState.ok && apiKeyState.apiKey && (
+          <div className="mt-3 rounded-md border border-teal/40 bg-teal/10 p-3">
+            <p className="text-sm text-teal">
+              Copy this now — it won&apos;t be shown again:
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <code className="flex-1 overflow-x-auto rounded bg-ink px-2 py-1 font-mono text-[12px] text-paper">
+                {apiKeyState.apiKey}
+              </code>
+              <CopyButton text={apiKeyState.apiKey} />
+            </div>
+          </div>
+        )}
+        {apiKeyState.error && <Result state={apiKeyState} />}
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <form action={apiKeyAction}>
+            <ActionButton
+              idle={apiKeyPrefix ? "Regenerate key" : "Generate key"}
+              busy="Generating…"
+            />
+          </form>
+          {apiKeyPrefix && (
+            <form action={revokeApiKey}>
+              <button
+                type="submit"
+                className="inline-flex items-center rounded-md border border-line px-5 py-2.5 text-sm font-medium text-mist transition-colors hover:text-amber-soft"
+              >
+                Revoke
+              </button>
+            </form>
+          )}
+        </div>
+
+        <p className="mt-4 text-xs uppercase tracking-[0.15em] text-mist">
+          Fetch from a server
+        </p>
+        <pre className="mt-1.5 overflow-x-auto rounded-md border border-line bg-ink p-3 font-mono text-[12px] text-paper/80">
+          {`curl -H "Authorization: Bearer <key>" \\
+  ${apiBase}/api/config/caddy`}
+        </pre>
       </section>
     </div>
   );

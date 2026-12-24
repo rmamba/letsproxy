@@ -75,6 +75,23 @@ browser (the Settings UI is write-only for the token). Actions:
   /config/` (unified diff via `lib/diff.ts`).
 - **Push config** — `POST {admin}/load` with `Content-Type: text/caddyfile`.
 
+### Other ways to ship the config
+
+- **Webhook** — "Send config to webhook" POSTs `{ caddyfile, nginx, generatedAt }`
+  to a user-set URL, HMAC-signed (`X-LetsProxy-Signature`) when a secret is set.
+- **Config API** — `GET`/`POST /api/config/caddy` (and `/nginx`), authenticated
+  with an API key (`Authorization: Bearer <key>` or `X-API-Key`), returns the raw
+  config as `text/plain`. No unauthenticated access; only a SHA-256 hash of the
+  key is stored. Rate-limited (30/min per IP, 120/min per key → `429` +
+  `Retry-After`) via `lib/rate-limit.ts`. All outbound calls use a 10s timeout
+  (`lib/http.ts`).
+
+### Docker
+
+`Dockerfile` (multi-stage, Next standalone) + `docker-compose.yml`. `NEXT_PUBLIC_*`
+are build args (baked in); `SUPABASE_SERVICE_ROLE_KEY` is runtime-only. See
+`UBUNTU.md` §13.
+
 A website may select a **template**. At render time the template is applied
 first and the website's own settings override it (template → website). Templates
 carry `server {}` directives, main-`location` directives + headers, and raw
@@ -95,6 +112,13 @@ the typical parameters: domain + aliases, HTTP→HTTPS redirect, backend upstrea
 **Security:** every website value becomes an nginx directive, so domains,
 header names/values, sizes, timeouts, and location paths are validated against
 strict allow-lists in the server action before any write.
+
+## Deploying
+
+- `SETUP.md` — Supabase + Google OAuth + the SQL migrations.
+- `UBUNTU.md` — full bare-metal Ubuntu deploy (systemd + Caddy), including the
+  important note that a push replaces Caddy's whole config and how to keep the
+  dashboard online through it.
 
 ## Next steps (whenever you're ready)
 

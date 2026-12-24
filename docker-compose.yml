@@ -1,0 +1,20 @@
+# Runs the Let's Proxy app only. Caddy (the push target) is expected to run
+# on the host or another container; see UBUNTU.md for why the push target
+# should be managed carefully (POST /load replaces Caddy's whole config).
+#
+#   NEXT_PUBLIC_* are build-time; put them in .env for the build args below.
+#   SUPABASE_SERVICE_ROLE_KEY is runtime-only; keep it in .env too.
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
+    env_file: .env
+    # Bind to localhost only; a host Caddy terminates TLS and proxies in.
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
