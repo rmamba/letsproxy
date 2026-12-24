@@ -28,6 +28,17 @@ function adminEndpoint(base: string, path: string): string | null {
   }
 }
 
+// Caddy's admin API enforces an Origin check (anti-DNS-rebinding). When pushing
+// from a different host, the request is rejected unless Origin matches an
+// allowed origin, so we send the admin endpoint's own origin.
+function adminOrigin(base: string): string | null {
+  try {
+    return new URL(base).origin;
+  } catch {
+    return null;
+  }
+}
+
 async function requireUser() {
   const supabase = await createClient();
   const {
@@ -119,12 +130,14 @@ export async function pushCaddyConfig(
 
   const endpoint = adminEndpoint(settings.admin_url as string, "/load");
   if (!endpoint) return { error: "Stored admin URL is invalid. Re-save it." };
+  const origin = adminOrigin(settings.admin_url as string);
 
   try {
     const res = await fetchWithTimeout(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "text/caddyfile",
+        ...(origin ? { Origin: origin } : {}),
         ...(auth ? { Authorization: auth } : {}),
       },
       body: caddyfile,
@@ -190,9 +203,11 @@ export async function testConnection(
   const endpoint = adminEndpoint(conn.adminUrl, "/config/");
   if (!endpoint) return { error: "Stored admin URL is invalid. Re-save it." };
 
-  const authHeaders: Record<string, string> = conn.auth
-    ? { Authorization: conn.auth }
-    : {};
+  const origin = adminOrigin(conn.adminUrl);
+  const authHeaders: Record<string, string> = {
+    ...(origin ? { Origin: origin } : {}),
+    ...(conn.auth ? { Authorization: conn.auth } : {}),
+  };
 
   try {
     const res = await fetchWithTimeout(endpoint, {
@@ -236,9 +251,11 @@ export async function diffConfig(
   if (!currentUrl || !adaptUrl) {
     return { error: "Stored admin URL is invalid. Re-save it." };
   }
-  const authHeaders: Record<string, string> = conn.auth
-    ? { Authorization: conn.auth }
-    : {};
+  const origin = adminOrigin(conn.adminUrl);
+  const authHeaders: Record<string, string> = {
+    ...(origin ? { Origin: origin } : {}),
+    ...(conn.auth ? { Authorization: conn.auth } : {}),
+  };
 
   let currentJson: unknown;
   let adaptedJson: unknown;
