@@ -2,17 +2,14 @@
 # on the host or another container; see UBUNTU.md for why the push target
 # should be managed carefully (POST /load replaces Caddy's whole config).
 #
-#   NEXT_PUBLIC_* are build-time; put them in .env for the build args below.
-#   SUPABASE_SERVICE_ROLE_KEY is runtime-only; keep it in .env too.
+# The image is generic: NO build-time env. Every value is read at runtime, so
+# put them all in .env (SUPABASE_URL, SUPABASE_ANON_KEY, SITE_URL,
+# SUPABASE_SERVICE_ROLE_KEY) and the same image works in any environment.
 
 services:
   app:
     build:
       context: .
-      args:
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
-        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
     env_file: .env
     # Bind to localhost only; a host Caddy terminates TLS and proxies in.
     ports:

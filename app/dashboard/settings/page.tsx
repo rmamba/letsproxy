@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { siteUrl } from "@/lib/env";
 import { CaddySettingsForm } from "@/components/caddy-settings-form";
 
 export default async function SettingsPage() {
@@ -17,7 +18,7 @@ export default async function SettingsPage() {
   let serviceConfigured = true;
 
   // The app's own base URL, for the example curl in the API section.
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+  const site = siteUrl();
 
   try {
     const admin = createAdminClient();
@@ -63,7 +64,7 @@ export default async function SettingsPage() {
         hasWebhookSecret={hasWebhookSecret}
         apiKeyPrefix={apiKeyPrefix}
         apiKeyCreatedAt={apiKeyCreatedAt}
-        siteUrl={siteUrl}
+        siteUrl={site}
       />
     </div>
   );

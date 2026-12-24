@@ -1,7 +1,10 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { siteUrl } from "@/lib/env";
+import { originFromHeaders } from "@/lib/origin";
 
 // Only allow relative, same-site redirect targets — blocks open-redirect
 // attempts via ?next=//evil.com or absolute URLs.
@@ -15,13 +18,16 @@ function safePath(p: string | null | undefined): string {
 // receives a redirect to Google. No provider tokens are requested.
 export async function signInWithGoogle(formData: FormData) {
   const next = safePath(formData.get("next")?.toString());
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  // Prefer the real public origin from the proxy headers; SITE_URL is the
+  // explicit override when there's no forwarded host.
+  const h = await headers();
+  const site = originFromHeaders((k) => h.get(k), siteUrl());
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
-      redirectTo: `${siteUrl}/auth/callback?next=${encodeURIComponent(next)}`,
+      redirectTo: `${site}/auth/callback?next=${encodeURIComponent(next)}`,
       skipBrowserRedirect: true,
     },
   });

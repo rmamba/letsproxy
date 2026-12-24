@@ -88,9 +88,11 @@ browser (the Settings UI is write-only for the token). Actions:
 
 ### Docker
 
-`Dockerfile` (multi-stage, Next standalone) + `docker-compose.yml`. `NEXT_PUBLIC_*`
-are build args (baked in); `SUPABASE_SERVICE_ROLE_KEY` is runtime-only. See
-`UBUNTU.md` §13.
+`Dockerfile` (multi-stage, Next standalone) + `docker-compose.yml`. The image is
+**generic** — no build-time env; all values (`SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+`SITE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) are read at runtime, so build once and
+pass config at `docker run`. See `UBUNTU.md` §13. (`NEXT_PUBLIC_`-prefixed names
+still work as a fallback.)
 
 A website may select a **template**. At render time the template is applied
 first and the website's own settings override it (template → website). Templates

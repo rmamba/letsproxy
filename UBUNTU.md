@@ -92,17 +92,17 @@ Secrets live in a root-owned file the service reads, not in the shell. Create
 ```bash
 sudo install -m 600 -o letsproxy -g letsproxy /dev/null /etc/lets-proxy.env
 sudo -u letsproxy tee /etc/lets-proxy.env >/dev/null <<'EOF'
-NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key
-NEXT_PUBLIC_SITE_URL=https://proxy.example.com
+SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+SUPABASE_ANON_KEY=your-anon-public-key
+SITE_URL=https://proxy.example.com
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 NODE_ENV=production
 PORT=3000
 EOF
 ```
 
-- `NEXT_PUBLIC_SITE_URL` must be the **https** dashboard URL — it's used to build
-  the Google OAuth redirect.
+- `SITE_URL` must be the **https** dashboard URL — it's used to build the Google
+  OAuth redirect.
 - `SUPABASE_SERVICE_ROLE_KEY` is only needed for the Settings section; keep this
   file `600` and owned by `letsproxy`.
 
@@ -119,11 +119,10 @@ Supabase → Authentication → URL Configuration, add:
 ## 7. Build
 
 ```bash
-sudo -u letsproxy bash -lc 'cd /opt/lets-proxy && set -a && . /etc/lets-proxy.env && set +a && npm run build'
+sudo -u letsproxy bash -lc 'cd /opt/lets-proxy && npm run build'
 ```
 
-(The `NEXT_PUBLIC_*` values are inlined at build time, so the env must be present
-during the build, not just at runtime.)
+(No env is needed at build time — every value is read at runtime.)
 
 ## 8. Run the app under systemd
 
@@ -252,16 +251,17 @@ in the Supabase SQL editor before restarting.
 A `Dockerfile` (multi-stage, Next standalone output) and `docker-compose.yml`
 are included.
 
-> `NEXT_PUBLIC_*` values are **baked at build time** (they're inlined into the
-> client bundle), so the image is environment-specific. `SUPABASE_SERVICE_ROLE_KEY`
-> is **runtime-only** and must never be a build arg.
+> The image is **generic**: it needs **no env at build time**. Every value is
+> read at runtime, server-side, so you build the image once and pass config at
+> container start. (All Supabase access is server-side, so these never need the
+> `NEXT_PUBLIC_` prefix.)
 
 Create a `.env` next to the compose file:
 
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key
-NEXT_PUBLIC_SITE_URL=https://proxy.example.com
+SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+SUPABASE_ANON_KEY=your-anon-public-key
+SITE_URL=https://proxy.example.com
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 ```
 
@@ -274,19 +274,22 @@ docker compose up -d --build
 The container listens on `127.0.0.1:3000` only; front it with the host Caddy
 exactly as in §10. Everything about the `POST /load` caveat applies unchanged.
 
-Without compose:
+Without compose — build once, run anywhere:
 
 ```bash
-docker build \
-  --build-arg NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT.supabase.co \
-  --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key \
-  --build-arg NEXT_PUBLIC_SITE_URL=https://proxy.example.com \
-  -t lets-proxy .
+docker build -t lets-proxy .
 
 docker run -d --name lets-proxy -p 127.0.0.1:3000:3000 \
+  -e SUPABASE_URL=https://YOUR-PROJECT.supabase.co \
+  -e SUPABASE_ANON_KEY=your-anon-public-key \
+  -e SITE_URL=https://proxy.example.com \
   -e SUPABASE_SERVICE_ROLE_KEY=your-service-role-key \
   lets-proxy
 ```
+
+The same image runs in any environment — just change the `-e` values (or the
+`--env-file`). The older `NEXT_PUBLIC_`-prefixed names are still accepted as a
+fallback, so an existing `.env` keeps working.
 
 ## 14. Pushing config without the built-in Caddy push
 
@@ -326,6 +329,6 @@ Two alternatives to the dashboard's direct push, both under **Settings**:
 | Dashboard offline right after a push | the generated config has no site for the dashboard domain — recover (§11), then do Option A step 2 |
 | `permission denied for table …` | a migration or its grants weren't run — see `SETUP.md` |
 | Settings says service key missing | `SUPABASE_SERVICE_ROLE_KEY` absent from `/etc/lets-proxy.env` |
-| Google login loops / redirect error | `NEXT_PUBLIC_SITE_URL` or the Supabase/Google redirect URLs don't match the real https domain |
+| Google login loops / redirect error | `SITE_URL` or the Supabase/Google redirect URLs don't match the real https domain |
 | TLS not issued | DNS A/AAAA record not pointing at the server, or port 80/443 blocked |
 | Test connection fails | admin URL wrong, or Caddy admin not on `127.0.0.1:2019` |
