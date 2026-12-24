@@ -13,6 +13,11 @@
   --amber: #ffb020;
   --amber-soft: #ffd584;
   --teal: #4fd1c5;
+
+  /* Font stacks (families registered by the @fontsource imports in layout.tsx) */
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {

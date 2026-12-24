@@ -1,21 +1,25 @@
-// Resolve the app's public origin behind a reverse proxy.
+// Resolve the app's public origin for building OAuth redirect URLs.
 //
-// Next's request.url carries the internal host (e.g. 127.0.0.1:3000), so for
-// building OAuth redirect URLs we prefer the forwarded headers the proxy sets.
-// SITE_URL (via the fallback argument) is the explicit override; it still wins
-// when no forwarded host is present.
+// Precedence (explicit config wins over inferred headers):
+//   1. SITE_URL / NEXT_PUBLIC_SITE_URL  — what the operator set; authoritative.
+//   2. X-Forwarded-Host (+ X-Forwarded-Proto, default https) from the proxy.
+//   3. Host header.
+//   4. http://localhost:3000 for local dev.
 //
-// Note: the forwarded host is only trustworthy because the app sits behind your
-// own Caddy/reverse proxy. Supabase additionally only redirects to URLs in its
-// allow-list, so a spoofed host can't cause an open redirect.
-export function originFromHeaders(
+// Why config must win: a TLS-terminating proxy often forwards the app as
+// X-Forwarded-Proto: http (the internal hop is plaintext). Trusting that would
+// build an http:// redirect that fails to match an https:// allow-list entry in
+// Supabase. SITE_URL removes that ambiguity.
+export function resolvePublicOrigin(
   get: (name: string) => string | null | undefined,
-  fallback: string,
 ): string {
+  const configured = process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL;
+  if (configured) return configured.replace(/\/+$/, "");
+
   const host = get("x-forwarded-host") ?? get("host");
   if (host) {
     const proto = get("x-forwarded-proto") ?? "https";
     return `${proto}://${host}`;
   }
-  return fallback;
+  return "http://localhost:3000";
 }

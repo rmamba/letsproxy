@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { siteUrl } from "@/lib/env";
-import { originFromHeaders } from "@/lib/origin";
+import { resolvePublicOrigin } from "@/lib/origin";
 
 // Only allow relative, same-site redirect targets.
 function safePath(p: string | null): string {
@@ -14,8 +13,8 @@ function safePath(p: string | null): string {
 // tokens are read or stored — Google is used only to confirm identity.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  // request.url is the internal host behind a proxy; use the forwarded origin.
-  const origin = originFromHeaders((k) => request.headers.get(k), siteUrl());
+  // request.url is the internal host behind a proxy; resolve the public origin.
+  const origin = resolvePublicOrigin((k) => request.headers.get(k));
   const code = searchParams.get("code");
   const next = safePath(searchParams.get("next"));
 
