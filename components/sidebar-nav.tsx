@@ -7,8 +7,9 @@ const items = [
   { href: "/dashboard/upstreams", label: "Upstreams" },
   { href: "/dashboard/websites", label: "Websites" },
   { href: "/dashboard/templates", label: "Templates" },
-  { href: "/dashboard/config", label: "nginx.conf" },
+  { href: "/dashboard/settings", label: "Settings" },
   { href: "/dashboard/caddy", label: "caddy.conf" },
+  { href: "/dashboard/config", label: "nginx.conf" },
 ];
 
 export function SidebarNav() {

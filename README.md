@@ -58,8 +58,22 @@ The dashboard is a sidebar layout (`app/dashboard/layout.tsx`) with three sectio
 - **Upstreams** (`/dashboard/upstreams`) — manage upstreams + servers, import JSON
 - **Websites** (`/dashboard/websites`) — virtual hosts that proxy a domain to an upstream
 - **Templates** (`/dashboard/templates`) — reusable config fragments merged into websites (`lib/templates.ts`)
-- **nginx.conf** (`/dashboard/config`) — the full generated config (upstreams + server blocks)
+- **Settings** (`/dashboard/settings`) — connect to a Caddy admin API and push the generated config
 - **caddy.conf** (`/dashboard/caddy`) — the same data rendered as a Caddyfile (`lib/caddy.ts`)
+- **nginx.conf** (`/dashboard/config`) — the full generated config (upstreams + server blocks)
+
+### Pushing to Caddy
+
+Settings stores a Caddy admin URL (e.g. `http://127.0.0.1:2019`) and an optional
+`Authorization` header. The credential is stored in `caddy_settings`, a
+**deny-all** table only the service-role client reads — never exposed to the
+browser (the Settings UI is write-only for the token). Actions:
+
+- **Test connection** — `GET {admin}/config/` to confirm reachability/auth.
+- **Show diff** — `POST {admin}/adapt` to convert the generated Caddyfile to
+  Caddy's JSON without loading it, then diff it against the running `GET
+  /config/` (unified diff via `lib/diff.ts`).
+- **Push config** — `POST {admin}/load` with `Content-Type: text/caddyfile`.
 
 A website may select a **template**. At render time the template is applied
 first and the website's own settings override it (template → website). Templates

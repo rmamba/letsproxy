@@ -9,10 +9,10 @@ tokens are requested, and there's no custom database schema to run.
 2. **Project Settings -> API** — copy into `.env.local` (see `.env.local.example`):
    - **Project URL** -> `NEXT_PUBLIC_SUPABASE_URL`
    - **anon public** key -> `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - **service_role** key -> `SUPABASE_SERVICE_ROLE_KEY` (**server-only**) — required
+     only for the Settings section, which stores the Caddy admin credential
+     server-side. Login, upstreams, websites and templates work without it.
 3. Set `NEXT_PUBLIC_SITE_URL` to your app's base URL (`http://localhost:3000` in dev).
-
-There is **no** service-role key here by design — the app never needs to bypass
-row-level security.
 
 ## 2. Google OAuth credentials
 
@@ -45,6 +45,7 @@ Run the migrations in `supabase/migrations/` in order, in the Supabase
 - `0002_grants.sql` — grants fix (only needed if you ran an early copy of 0001 without grants)
 - `0003_websites.sql` — `websites` table, RLS, grants
 - `0004_templates.sql` — `templates` table, RLS, grants
+- `0005_settings.sql` — `caddy_settings` table (deny-all; service-role only)
 
 Each table enables RLS **and** grants the `authenticated` role access — both
 are required, or the Data API returns `permission denied for table …`.
