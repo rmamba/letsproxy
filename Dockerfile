@@ -12,16 +12,10 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# NEXT_PUBLIC_* values are inlined at build time, so they must be present
-# here (not just at runtime). They are public by design (anon key + URLs).
-# The service-role key is NOT a build arg — it's provided only at runtime.
-ARG NEXT_PUBLIC_SUPABASE_URL
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
-ARG NEXT_PUBLIC_SITE_URL
-ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
-    NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
-    NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
-    NEXT_TELEMETRY_DISABLED=1
+# No env is needed at build time: every config value (Supabase URL/keys, site
+# URL) is read at runtime server-side, so this image is generic. Provide the
+# values with `docker run -e ...` / an env_file at container start.
+ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build
 
