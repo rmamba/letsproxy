@@ -3,7 +3,7 @@ pipeline {
 
     environment {
         gitLabel = VersionNumber([
-            projectStartDate: '2023-01-01',
+            projectStartDate: '2024-01-01',
             versionNumberString: "${params.gitLabel}",
             worstResultForIncrement: 'SUCCESS'
         ])
@@ -30,7 +30,18 @@ pipeline {
         }
         stage('Docker:latest') {
             steps {
-                sh "docker push rmamba/letsproxy:latest"
+                withCredentials([usernamePassword(credentialsId: 'rmamba_docker_io',
+                                                usernameVariable: 'DH_USER',
+                                                passwordVariable: 'DH_TOKEN')]) {
+                    sh '''
+                        set -e
+                        export DOCKER_CONFIG=$(mktemp -d)        # isolated, no stale helper/cache
+                        echo "$DH_TOKEN" | docker login -u $DH_USER --password-stdin
+                        docker push rmamba/letsproxy:latest
+                        docker logout
+                        rm -rf "$DOCKER_CONFIG"
+                    '''
+                }
             }
         }
         stage('Push to stage') {
@@ -46,17 +57,26 @@ pipeline {
         }
         stage('Docker:tag') {
             steps {
-                sh "docker tag rocinante/letsproxy:latest rmamba/letsproxy:${params.gitLabel}"
-                sh "docker push rmamba/letsproxy:${params.gitLabel}"
-                sh "docker rmi rmamba/letsproxy:${params.gitLabel}"
-                sh "docker rmi rmamba/letsproxy:latest"
+                withCredentials([usernamePassword(credentialsId: 'rmamba_docker_io',
+                                                usernameVariable: 'DH_USER',
+                                                passwordVariable: 'DH_TOKEN')]) {
+                    sh '''
+                        set -e
+                        export DOCKER_CONFIG=$(mktemp -d)        # isolated, no stale helper/cache
+                        echo $DH_TOKEN | docker login -u $DH_USER --password-stdin
+                        docker tag rmamba/letsproxy:latest rmamba/letsproxy:$gitLabel
+                        docker push rmamba/letsproxy:$gitLabel
+                        docker rmi rmamba/letsproxy:$gitLabel
+                        docker rmi rmamba/letsproxy:latest
+                        docker logout
+                        rm -rf "$DOCKER_CONFIG"
+                    '''
+                }
             }
         }
         stage('Push to production') {
             steps {
                 echo 'Skipped...'
-                // sh "chmod +x redeploy.sh"
-                // sh "./redeploy.sh"
             }
         }
         stage('E2E Test (production)') {
