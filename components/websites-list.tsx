@@ -40,10 +40,13 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
   }, []);
 
   const statuses = health?.connected ? health.statuses : null;
+  const loaded = health !== null;
   const noConnection =
     health?.connected === false && health.reason === "no-connection";
   const unreachable =
     health?.connected === false && health.reason === "unreachable";
+  const serviceMissing =
+    health?.connected === false && health.reason === "service";
 
   return (
     <>
@@ -58,15 +61,25 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
       )}
       {unreachable && (
         <p className="mb-4 rounded-lg border border-line bg-ink-2/60 px-4 py-2.5 text-xs text-amber-soft">
-          Couldn&apos;t reach the Caddy admin API — status may be stale.
+          Couldn&apos;t reach the Caddy admin API — status unavailable.
+          {health?.connected === false && health.message
+            ? ` (${health.message})`
+            : ""}
+        </p>
+      )}
+      {serviceMissing && (
+        <p className="mb-4 rounded-lg border border-line bg-ink-2/60 px-4 py-2.5 text-xs text-amber-soft">
+          Status storage isn&apos;t configured on the server (service role key).
         </p>
       )}
 
       <ul className="space-y-2.5">
         {websites.map((w) => {
-          const status: Status | undefined = w.enabled
-            ? statuses?.[w.id]
-            : undefined;
+          const status: Status | "loading" | "nodata" = !w.enabled
+            ? "nodata"
+            : !loaded
+              ? "loading"
+              : statuses?.[w.id] ?? "nodata";
           return (
             <li
               key={w.id}
@@ -74,7 +87,7 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5">
-                  <StatusDot enabled={w.enabled} status={status} />
+                  <StatusDot status={status} />
                   <Link
                     href={`/dashboard/websites/${w.id}`}
                     className="truncate font-mono text-sm text-paper hover:text-amber"
@@ -136,31 +149,31 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
           );
         })}
       </ul>
+
+      {loaded && health?.connected && (
+        <p className="mt-4 text-[11px] leading-relaxed text-mist/70">
+          <span className="mr-1 inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full bg-teal align-baseline" />
+          healthy
+          <span className="ml-3 mr-1 inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full bg-red-500 align-baseline" />
+          backend failing
+          <span className="ml-3 mr-1 inline-block h-1.5 w-1.5 translate-y-[1px] rounded-full border border-amber/60 align-baseline" />
+          no data yet — status is read live from Caddy, which only tracks
+          backend failures once you&apos;ve pushed a config (passive health
+          checks are included automatically).
+        </p>
+      )}
     </>
   );
 }
 
-function StatusDot({
-  enabled,
-  status,
-}: {
-  enabled: boolean;
-  status?: Status;
-}) {
-  if (!enabled) {
-    return (
-      <span
-        title="Disabled"
-        aria-label="Disabled"
-        className="h-1.5 w-1.5 shrink-0 rounded-full bg-line"
-      />
-    );
-  }
-
+// Only "up" is ever green. Anything we can't confirm (disabled, loading, no
+// data from Caddy, unreachable) is a neutral dot — never green — so a down
+// backend can't masquerade as healthy.
+function StatusDot({ status }: { status: Status | "loading" | "nodata" }) {
   if (status === "down") {
     return (
       <span
-        title="Backend unreachable — Caddy reports failing requests"
+        title="Backend unreachable — Caddy is seeing failed requests to it"
         aria-label="Backend down"
         className="relative flex h-2 w-2 shrink-0"
       >
@@ -170,22 +183,42 @@ function StatusDot({
     );
   }
 
-  if (status === "unknown") {
+  if (status === "up") {
     return (
       <span
-        title="No status from Caddy yet — not in the live config, or no traffic has hit it"
-        aria-label="Status unknown"
-        className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber/50"
+        title="Backend healthy — no failed requests reported by Caddy"
+        aria-label="Backend healthy"
+        className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal"
       />
     );
   }
 
-  // "up", or status not loaded yet / no connection — show the healthy/enabled dot.
+  if (status === "unknown") {
+    return (
+      <span
+        title="No status from Caddy — this backend isn't in the live config, or no request has hit it yet. Push your config so health tracking is active."
+        aria-label="Status unknown"
+        className="h-1.5 w-1.5 shrink-0 rounded-full border border-amber/60 bg-transparent"
+      />
+    );
+  }
+
+  if (status === "nodata") {
+    return (
+      <span
+        title="Status unavailable"
+        aria-label="Status unavailable"
+        className="h-1.5 w-1.5 shrink-0 rounded-full bg-line"
+      />
+    );
+  }
+
+  // loading
   return (
     <span
-      title={status === "up" ? "Backend healthy" : "Enabled"}
-      aria-label={status === "up" ? "Backend healthy" : "Enabled"}
-      className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal"
+      title="Checking status…"
+      aria-label="Checking status"
+      className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-mist/40"
     />
   );
 }
