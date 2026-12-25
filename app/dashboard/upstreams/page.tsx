@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import {
   renderNginxConfig,
@@ -28,6 +29,25 @@ export default async function UpstreamsPage() {
     };
     return { ...rest, servers: upstream_servers ?? [] } as UpstreamWithServers;
   });
+
+  // Which websites reference each upstream (by name) — as a main backend or in
+  // an extra location. Used to show links and to guard deletion.
+  const { data: siteData } = await supabase
+    .from("websites")
+    .select("id, server_name, backend, extra_locations");
+  type SiteRef = {
+    id: string;
+    server_name: string;
+    backend: string;
+    extra_locations: { backend?: string }[] | null;
+  };
+  const websites = (siteData ?? []) as SiteRef[];
+  const linkedWebsites = (name: string) =>
+    websites.filter(
+      (w) =>
+        w.backend === name ||
+        (w.extra_locations ?? []).some((l) => l.backend === name),
+    );
 
   const nginxConfig = renderNginxConfig(upstreams);
 
@@ -61,7 +81,9 @@ export default async function UpstreamsPage() {
                 No upstreams yet. Create one above to get started.
               </p>
             ) : (
-              upstreams.map((u) => (
+              upstreams.map((u) => {
+                const used = linkedWebsites(u.name);
+                return (
                 <div
                   key={u.id}
                   className="rounded-xl border border-line bg-ink-2/70 p-5"
@@ -70,15 +92,47 @@ export default async function UpstreamsPage() {
                     <h3 className="font-mono text-sm font-semibold text-amber">
                       {u.name}
                     </h3>
-                    <form action={deleteUpstream}>
-                      <input type="hidden" name="id" value={u.id} />
-                      <button
-                        type="submit"
-                        className="font-mono text-[11px] uppercase tracking-[0.15em] text-mist transition-colors hover:text-amber-soft"
+                    {used.length > 0 ? (
+                      <span
+                        title={`In use by ${used.length} website${used.length > 1 ? "s" : ""} — detach them before deleting`}
+                        className="cursor-not-allowed font-mono text-[11px] uppercase tracking-[0.15em] text-mist/30"
                       >
                         Remove
-                      </button>
-                    </form>
+                      </span>
+                    ) : (
+                      <form action={deleteUpstream}>
+                        <input type="hidden" name="id" value={u.id} />
+                        <button
+                          type="submit"
+                          className="font-mono text-[11px] uppercase tracking-[0.15em] text-mist transition-colors hover:text-amber-soft"
+                        >
+                          Remove
+                        </button>
+                      </form>
+                    )}
+                  </div>
+
+                  <div className="mt-2">
+                    {used.length === 0 ? (
+                      <p className="font-mono text-[11px] text-mist/50">
+                        Not used by any website
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] text-mist/60">
+                          Used by:
+                        </span>
+                        {used.map((w) => (
+                          <Link
+                            key={w.id}
+                            href={`/dashboard/websites/${w.id}`}
+                            className="rounded-full border border-line bg-ink-3 px-2 py-0.5 font-mono text-[11px] text-paper transition-colors hover:border-amber hover:text-amber"
+                          >
+                            {w.server_name}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {u.servers.length > 0 && (
@@ -113,7 +167,8 @@ export default async function UpstreamsPage() {
 
                   <AddServerForm upstreamId={u.id} />
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </section>

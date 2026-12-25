@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import {
   getWebsiteHealth,
@@ -18,23 +18,41 @@ type Row = {
   enabled: boolean;
 };
 
-type Status = "up" | "down" | "unknown";
+// What we show per row. Optimistic: an enabled site is "up" (green) unless
+// Caddy is actively reporting failures for its backend, in which case "down"
+// (red). "down" is held for a cool-off window so it doesn't flicker back to
+// green when Caddy's fails counter decays between failed requests.
+type Display = "up" | "down" | "disabled" | "loading";
 type Filter = "active" | "disabled" | "all";
 
 const PAGE_SIZE = 10;
+const DOWN_STICKY_MS = 90_000;
 
 export function WebsitesList({ websites }: { websites: Row[] }) {
   const [health, setHealth] = useState<WebsiteHealthResult | null>(null);
   const [filter, setFilter] = useState<Filter>("active");
   const [page, setPage] = useState(1);
   const [confirm, setConfirm] = useState<Row | null>(null);
+  // website id -> last time Caddy reported it failing
+  const [downAt, setDownAt] = useState<Record<string, number>>({});
 
   useEffect(() => {
     let active = true;
     const poll = async () => {
       try {
         const h = await getWebsiteHealth();
-        if (active) setHealth(h);
+        if (!active) return;
+        setHealth(h);
+        if (h.connected) {
+          const now = Date.now();
+          setDownAt((prev) => {
+            const next = { ...prev };
+            for (const [id, st] of Object.entries(h.statuses)) {
+              if (st === "down") next[id] = now;
+            }
+            return next;
+          });
+        }
       } catch {
         /* transient — keep last known state */
       }
@@ -49,6 +67,15 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
 
   const loaded = health !== null;
   const statuses = health?.connected ? health.statuses : null;
+  const pool = health?.connected ? health.pool : null;
+
+  function displayStatus(w: Row): Display {
+    if (!w.enabled) return "disabled";
+    if (!loaded) return "loading";
+    const recentlyDown = (downAt[w.id] ?? 0) > Date.now() - DOWN_STICKY_MS;
+    if (recentlyDown || statuses?.[w.id] === "down") return "down";
+    return "up";
+  }
   const noConnection =
     health?.connected === false && health.reason === "no-connection";
   const unreachable =
@@ -132,11 +159,7 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
               </tr>
             ) : (
               pageRows.map((w) => {
-                const status: Status | "loading" | "nodata" = !w.enabled
-                  ? "nodata"
-                  : !loaded
-                    ? "loading"
-                    : statuses?.[w.id] ?? "nodata";
+                const status = displayStatus(w);
                 return (
                   <tr
                     key={w.id}
@@ -264,17 +287,43 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
         </div>
       )}
 
-      {loaded && health?.connected && (
-        <p className="mt-4 text-[11px] leading-relaxed text-mist/70">
+      <div className="mt-4 space-y-2">
+        <p className="text-[11px] leading-relaxed text-mist/70">
           <span className="mr-1 inline-block h-2 w-2 translate-y-[1px] rounded-full bg-teal align-baseline" />
-          healthy
+          enabled
           <span className="ml-3 mr-1 inline-block h-2 w-2 translate-y-[1px] rounded-full bg-red-500 align-baseline" />
           backend failing
-          <span className="ml-3 mr-1 inline-block h-2 w-2 translate-y-[1px] rounded-full bg-amber/70 align-baseline" />
-          no data yet — status is read live from Caddy, which only tracks
-          backend failures once you&apos;ve pushed a config.
+          <span className="ml-3 mr-1 inline-block h-2 w-2 translate-y-[1px] rounded-full bg-mist/40 align-baseline" />
+          disabled — failures are read live from Caddy and held ~90s so a dead
+          backend stays red between requests.
         </p>
-      )}
+
+        {pool && (
+          <details className="text-[11px] text-mist/60">
+            <summary className="cursor-pointer hover:text-mist">
+              Caddy live upstream pool ({pool.length})
+            </summary>
+            {pool.length === 0 ? (
+              <p className="mt-1.5 pl-3">
+                Caddy reports no upstreams — push your config so its live
+                config matches what&apos;s defined here.
+              </p>
+            ) : (
+              <ul className="mt-1.5 space-y-0.5 pl-3 font-mono">
+                {pool.map((u) => (
+                  <li key={u.address}>
+                    {u.address}
+                    <span className={u.fails > 0 ? "text-red-400" : "text-mist/40"}>
+                      {"  "}fails={u.fails}
+                    </span>
+                    <span className="text-mist/40">{"  "}inflight={u.requests}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        )}
+      </div>
 
       {confirm && (
         <DeleteConfirm website={confirm} onClose={() => setConfirm(null)} />
@@ -378,14 +427,11 @@ function DeleteSubmit() {
   );
 }
 
-// Only "up" is ever green. Anything we can't confirm (disabled, loading, no
-// data from Caddy, unreachable) is a neutral dot — never green — so a down
-// backend can't masquerade as healthy.
-function StatusDot({ status }: { status: Status | "loading" | "nodata" }) {
+function StatusDot({ status }: { status: Display }) {
   if (status === "down") {
     return (
       <span
-        title="Backend unreachable — Caddy is seeing failed requests to it"
+        title="Backend failing — Caddy is reporting failed requests to it"
         aria-label="Backend down"
         className="relative flex h-2.5 w-2.5 shrink-0"
       >
@@ -398,28 +444,18 @@ function StatusDot({ status }: { status: Status | "loading" | "nodata" }) {
   if (status === "up") {
     return (
       <span
-        title="Backend healthy — no failed requests reported by Caddy"
-        aria-label="Backend healthy"
+        title="Enabled — no failures reported by Caddy"
+        aria-label="Up"
         className="h-2.5 w-2.5 shrink-0 rounded-full bg-teal shadow-[0_0_0_3px_rgba(79,209,197,0.15)]"
       />
     );
   }
 
-  if (status === "unknown") {
+  if (status === "disabled") {
     return (
       <span
-        title="No status from Caddy — this backend isn't in the live config, or no request has hit it yet. Push your config so health tracking is active."
-        aria-label="Status unknown"
-        className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber/70 ring-1 ring-amber/40"
-      />
-    );
-  }
-
-  if (status === "nodata") {
-    return (
-      <span
-        title="Status unavailable"
-        aria-label="Status unavailable"
+        title="Disabled"
+        aria-label="Disabled"
         className="h-2.5 w-2.5 shrink-0 rounded-full bg-mist/40"
       />
     );

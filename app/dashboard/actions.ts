@@ -203,6 +203,29 @@ export async function deleteUpstream(formData: FormData): Promise<void> {
   const { supabase } = await requireUser();
   const id = String(formData.get("id") ?? "");
   if (!id) return;
+
+  // Guard: refuse to delete an upstream that websites still point at, so we
+  // never leave a website referencing a backend that no longer exists. The UI
+  // also hides the button in that case; this is the server-side safety net.
+  const { data: up } = await supabase
+    .from("upstreams")
+    .select("name")
+    .eq("id", id)
+    .maybeSingle();
+  if (up?.name) {
+    const { data: sites } = await supabase
+      .from("websites")
+      .select("backend, extra_locations");
+    const inUse = (sites ?? []).some(
+      (w) =>
+        w.backend === up.name ||
+        ((w.extra_locations as { backend?: string }[] | null) ?? []).some(
+          (l) => l.backend === up.name,
+        ),
+    );
+    if (inUse) return; // leave it; a linked upstream can't be deleted
+  }
+
   // ON DELETE CASCADE removes child servers.
   await supabase.from("upstreams").delete().eq("id", id);
   revalidatePath("/dashboard");

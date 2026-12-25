@@ -222,9 +222,19 @@ async function loadConnection(): Promise<
 // itself via the admin API's GET /reverse_proxy/upstreams endpoint, which
 // reports each dial address and how many requests to it are currently failing.
 
+export type UpstreamPoolEntry = {
+  address: string;
+  fails: number;
+  requests: number;
+};
+
 export type WebsiteHealthResult =
   | { connected: false; reason: "no-connection" | "unreachable" | "service"; message?: string }
-  | { connected: true; statuses: Record<string, "up" | "down" | "unknown"> };
+  | {
+      connected: true;
+      statuses: Record<string, "up" | "down" | "unknown">;
+      pool: UpstreamPoolEntry[];
+    };
 
 // Normalize an upstream address to a bare host:port for matching (strip any
 // scheme and path, lowercase).
@@ -274,9 +284,16 @@ export async function getWebsiteHealth(): Promise<WebsiteHealthResult> {
   }
 
   const fails = new Map<string, number>();
+  const pool: UpstreamPoolEntry[] = [];
   for (const r of rows) {
     if (typeof r?.address === "string") {
-      fails.set(dialAddress(r.address), Number(r.fails ?? 0));
+      const addr = dialAddress(r.address);
+      fails.set(addr, Number(r.fails ?? 0));
+      pool.push({
+        address: addr,
+        fails: Number(r.fails ?? 0),
+        requests: Number(r.num_requests ?? 0),
+      });
     }
   }
 
@@ -313,7 +330,7 @@ export async function getWebsiteHealth(): Promise<WebsiteHealthResult> {
     statuses[w.id] = seen === 0 ? "unknown" : failing > 0 ? "down" : "up";
   }
 
-  return { connected: true, statuses };
+  return { connected: true, statuses, pool };
 }
 
 export async function testConnection(
