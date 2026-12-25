@@ -205,6 +205,107 @@ async function loadConnection(): Promise<
   };
 }
 
+// --- Live website status, read from the connected Caddy server -------------
+//
+// Backends usually live on the Caddy server's private network, which the
+// portal cannot (and must not) dial directly. So health is read from Caddy
+// itself via the admin API's GET /reverse_proxy/upstreams endpoint, which
+// reports each dial address and how many requests to it are currently failing.
+
+export type WebsiteHealthResult =
+  | { connected: false; reason: "no-connection" | "unreachable" | "service"; message?: string }
+  | { connected: true; statuses: Record<string, "up" | "down" | "unknown"> };
+
+// Normalize an upstream address to a bare host:port for matching (strip any
+// scheme and path, lowercase).
+function dialAddress(a: string): string {
+  return a
+    .trim()
+    .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "")
+    .replace(/\/.*$/, "")
+    .toLowerCase();
+}
+
+export async function getWebsiteHealth(): Promise<WebsiteHealthResult> {
+  const conn = await loadConnection();
+  if ("error" in conn) {
+    const msg = conn.error.error ?? "";
+    if (/admin URL/i.test(msg)) return { connected: false, reason: "no-connection" };
+    return { connected: false, reason: "service", message: msg };
+  }
+
+  const endpoint = adminEndpoint(conn.adminUrl, "/reverse_proxy/upstreams");
+  if (!endpoint) return { connected: false, reason: "no-connection" };
+  if (!conn.isAdmin) {
+    const blocked = await assertUrlAllowed(conn.adminUrl);
+    if (blocked) return { connected: false, reason: "unreachable", message: blocked };
+  }
+
+  const origin = adminOrigin(conn.adminUrl);
+  const headers: Record<string, string> = {
+    ...(origin ? { Origin: origin } : {}),
+    ...(conn.auth ? { Authorization: conn.auth } : {}),
+  };
+
+  let rows: Array<{ address?: string; num_requests?: number; fails?: number }> = [];
+  try {
+    const res = await fetchWithTimeout(endpoint, { headers, cache: "no-store" });
+    if (!res.ok) {
+      return {
+        connected: false,
+        reason: "unreachable",
+        message: `Caddy returned ${res.status} ${res.statusText}`,
+      };
+    }
+    const body = await res.json();
+    if (Array.isArray(body)) rows = body;
+  } catch (e) {
+    return { connected: false, reason: "unreachable", message: describeFetchError(e) };
+  }
+
+  const fails = new Map<string, number>();
+  for (const r of rows) {
+    if (typeof r?.address === "string") {
+      fails.set(dialAddress(r.address), Number(r.fails ?? 0));
+    }
+  }
+
+  const { data: sites } = await conn.supabase
+    .from("websites")
+    .select("id, backend, enabled");
+  const { data: ups } = await conn.supabase
+    .from("upstreams")
+    .select("name, upstream_servers(address)");
+
+  const nameToAddrs = new Map<string, string[]>();
+  for (const u of (ups ?? []) as Array<{
+    name: string;
+    upstream_servers: { address: string }[] | null;
+  }>) {
+    nameToAddrs.set(u.name, (u.upstream_servers ?? []).map((s) => dialAddress(s.address)));
+  }
+
+  const statuses: Record<string, "up" | "down" | "unknown"> = {};
+  for (const w of (sites ?? []) as Array<{
+    id: string;
+    backend: string;
+    enabled: boolean;
+  }>) {
+    const addrs = nameToAddrs.get(w.backend) ?? [];
+    let seen = 0;
+    let failing = 0;
+    for (const a of addrs) {
+      if (fails.has(a)) {
+        seen++;
+        if ((fails.get(a) ?? 0) > 0) failing++;
+      }
+    }
+    statuses[w.id] = seen === 0 ? "unknown" : failing > 0 ? "down" : "up";
+  }
+
+  return { connected: true, statuses };
+}
+
 export async function testConnection(
   _prev: SettingsState,
   _formData: FormData,

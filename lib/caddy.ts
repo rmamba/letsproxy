@@ -84,6 +84,12 @@ function renderReverseProxy(
   if (!addrs) return [`${indent}# upstream "${backend}" has no servers defined`];
 
   const inner: string[] = [];
+  // Passive health checks: a failed request marks the upstream unhealthy for
+  // fail_duration, so dead backends drop out of rotation and their failures
+  // are exposed via the admin API's /reverse_proxy/upstreams endpoint (which
+  // powers the live status dots in the dashboard). With fail_duration unset
+  // (Caddy's default) no failures are tracked at all.
+  inner.push(`${indent}    fail_duration 30s`);
   for (const [name, value] of headers) {
     inner.push(`${indent}    header_up ${name} ${caddyHeaderValue(value)}`);
   }
