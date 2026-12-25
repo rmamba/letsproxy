@@ -9,6 +9,8 @@ import {
   formatAddress,
   parseImport,
 } from "@/lib/nginx";
+import { assertAddressAllowed } from "@/lib/ssrf";
+import { isAdminEmail } from "@/lib/authz";
 
 export type ActionState = { error?: string; ok?: boolean };
 
@@ -51,13 +53,19 @@ export async function addServer(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
 
   const upstreamId = String(formData.get("upstream_id") ?? "");
   if (!upstreamId) return { error: "Missing upstream." };
 
   const addr = validateServerAddress(String(formData.get("address") ?? ""));
   if (!addr.ok) return { error: addr.error };
+
+  // Admins may target any address; everyone else is subject to the blocklist.
+  if (!isAdminEmail(user.email)) {
+    const blocked = await assertAddressAllowed(formatAddress(addr.value));
+    if (blocked) return { error: blocked };
+  }
 
   const weight = validateWeight(String(formData.get("weight") ?? ""));
   if (!weight.ok) return { error: weight.error };
@@ -99,6 +107,20 @@ export async function importUpstreams(
   const { valid, invalid } = parsed.value;
   if (valid.length === 0 && invalid.length === 0) {
     return { error: "Nothing to import." };
+  }
+
+  // Non-admins: reject upstreams whose server addresses target a blocked range.
+  if (!isAdminEmail(user.email)) {
+    for (let i = valid.length - 1; i >= 0; i--) {
+      for (const address of valid[i].addresses) {
+        const blocked = await assertAddressAllowed(address);
+        if (blocked) {
+          invalid.push({ name: valid[i].name, reason: blocked });
+          valid.splice(i, 1);
+          break;
+        }
+      }
+    }
   }
 
   // Load existing names so true duplicates can be skipped. If this query

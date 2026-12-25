@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { siteConfig } from "@/lib/site-config";
+import { gaMeasurementId } from "@/lib/env";
+import { CookieSettingsLink } from "@/components/cookie-settings-link";
 
 export function SiteFooter() {
   return (
@@ -39,8 +41,11 @@ export function SiteFooter() {
       </div>
 
       <div className="mx-auto max-w-page px-6 pb-10">
-        <div className="border-t border-line pt-6 font-mono text-xs text-mist">
-          © {new Date().getFullYear()} {siteConfig.name}. All rights reserved.
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6 font-mono text-xs text-mist">
+          <span>
+            © {new Date().getFullYear()} {siteConfig.name}. All rights reserved.
+          </span>
+          {gaMeasurementId() && <CookieSettingsLink />}
         </div>
       </div>
     </footer>

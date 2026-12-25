@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { siteConfig } from "@/lib/site-config";
+import { gaMeasurementId, gaTrackDashboard } from "@/lib/env";
+import { Analytics } from "@/components/analytics";
 
 // Self-hosted fonts (bundled from node_modules) — no build-time fetch from
 // Google Fonts, so the Docker build needs no network, and browsers don't call
@@ -23,9 +25,17 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // Read at request time; when unset, GA is simply not rendered.
+  const gaId = gaMeasurementId();
+
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        {gaId && (
+          <Analytics gaId={gaId} trackDashboard={gaTrackDashboard()} />
+        )}
+      </body>
     </html>
   );
 }

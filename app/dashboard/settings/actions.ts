@@ -7,6 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { unifiedDiff } from "@/lib/diff";
 import { buildConfigs } from "@/lib/config";
 import { fetchWithTimeout, describeFetchError } from "@/lib/http";
+import { assertUrlAllowed } from "@/lib/ssrf";
+import { isAdminEmail } from "@/lib/authz";
 
 export type SettingsState = {
   error?: string;
@@ -71,6 +73,10 @@ export async function saveCaddySettings(
     } catch {
       return { error: "Admin URL isn't a valid URL." };
     }
+    if (!isAdminEmail(user.email)) {
+      const blocked = await assertUrlAllowed(adminUrl);
+      if (blocked) return { error: blocked };
+    }
   }
 
   const newToken = String(formData.get("auth_header") ?? "").trim();
@@ -130,6 +136,10 @@ export async function pushCaddyConfig(
 
   const endpoint = adminEndpoint(settings.admin_url as string, "/load");
   if (!endpoint) return { error: "Stored admin URL is invalid. Re-save it." };
+  if (!isAdminEmail(user.email)) {
+    const blocked = await assertUrlAllowed(settings.admin_url as string);
+    if (blocked) return { error: blocked };
+  }
   const origin = adminOrigin(settings.admin_url as string);
 
   try {
@@ -166,6 +176,7 @@ async function loadConnection(): Promise<
   | {
       supabase: SupabaseServer;
       userId: string;
+      isAdmin: boolean;
       adminUrl: string;
       auth: string | null;
     }
@@ -188,6 +199,7 @@ async function loadConnection(): Promise<
   return {
     supabase,
     userId: user.id,
+    isAdmin: isAdminEmail(user.email),
     adminUrl: settings.admin_url as string,
     auth: (settings.auth_header as string | null) ?? null,
   };
@@ -202,6 +214,10 @@ export async function testConnection(
 
   const endpoint = adminEndpoint(conn.adminUrl, "/config/");
   if (!endpoint) return { error: "Stored admin URL is invalid. Re-save it." };
+  if (!conn.isAdmin) {
+    const blocked = await assertUrlAllowed(conn.adminUrl);
+    if (blocked) return { error: blocked };
+  }
 
   const origin = adminOrigin(conn.adminUrl);
   const authHeaders: Record<string, string> = {
@@ -250,6 +266,10 @@ export async function diffConfig(
   const adaptUrl = adminEndpoint(conn.adminUrl, "/adapt");
   if (!currentUrl || !adaptUrl) {
     return { error: "Stored admin URL is invalid. Re-save it." };
+  }
+  if (!conn.isAdmin) {
+    const blocked = await assertUrlAllowed(conn.adminUrl);
+    if (blocked) return { error: blocked };
   }
   const origin = adminOrigin(conn.adminUrl);
   const authHeaders: Record<string, string> = {
@@ -326,6 +346,10 @@ export async function saveWebhook(
     } catch {
       return { error: "Webhook URL isn't a valid URL." };
     }
+    if (!isAdminEmail(user.email)) {
+      const blocked = await assertUrlAllowed(url);
+      if (blocked) return { error: blocked };
+    }
   }
 
   const newSecret = String(formData.get("webhook_secret") ?? "").trim();
@@ -376,6 +400,10 @@ export async function pushToWebhook(
 
   if (!settings?.webhook_url) {
     return { error: "Set a webhook URL first, then save." };
+  }
+  if (!isAdminEmail(user.email)) {
+    const blocked = await assertUrlAllowed(settings.webhook_url as string);
+    if (blocked) return { error: blocked };
   }
 
   const { caddy, nginx } = await buildConfigs(supabase, user.id);

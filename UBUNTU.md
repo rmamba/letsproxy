@@ -321,7 +321,41 @@ Two alternatives to the dashboard's direct push, both under **Settings**:
   strict global limit. The per-IP limit trusts `X-Forwarded-For`, so make sure
   the app only receives traffic via your Caddy/reverse proxy, not directly.
 
-## 15. Troubleshooting
+## 15. Shared / multi-tenant hosting: SSRF guard
+
+The server makes outbound requests to each tenant's **Caddy admin URL** and
+**webhook URL**. On a shared deployment, stop tenants from aiming those at
+local or internal addresses (loopback, `169.254.169.254` cloud metadata,
+`10.x`/`192.168.x`) with env vars — enforced on save *and* on every push/test/
+diff/webhook call, resolving hostnames so a name pointing at a private IP is
+also caught:
+
+```bash
+BLOCK_PRIVATE_NETWORKS=true              # block loopback/link-local/private/ULA
+BLOCKED_CIDRS=203.0.113.0/24             # optional: extra CIDRs / bare IPs
+SSRF_ALLOW_HOSTS=caddy.internal:2019     # optional: exact host[:port] exceptions
+```
+
+The guard also covers **upstream server addresses** (not just the admin/webhook
+URLs), so tenants can't add an upstream pointing at a private/internal IP either.
+
+**Admin exemption.** List trusted operators by email so *they* can target any
+address — including the private IPs a self-hoster legitimately uses:
+
+```bash
+ADMIN_EMAILS=me@example.com,ops@example.com
+```
+
+The email is matched against the signed-in Google account. Admins bypass the
+blocklist everywhere (admin URL, webhook, upstream addresses); everyone else is
+subject to it.
+
+These are **operator-only** (env), never tenant-editable — a tenant must not be
+able to disable their own guard. Default (all unset) is no blocking, so
+single-tenant self-host with a `127.0.0.1:2019` admin and private upstreams is
+unaffected; turn it on where untrusted tenants configure their own URLs.
+
+## 16. Troubleshooting
 
 | Symptom | Likely cause |
 | --- | --- |

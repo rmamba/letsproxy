@@ -115,6 +115,18 @@ the typical parameters: domain + aliases, HTTP→HTTPS redirect, backend upstrea
 header names/values, sizes, timeouts, and location paths are validated against
 strict allow-lists in the server action before any write.
 
+## Analytics
+
+Optional Google Analytics (GA4), **consent-gated**. Set
+`GA_MEASUREMENT_ID=G-XXXXXXXXXX` and a cookie-consent banner appears; gtag only
+loads after the visitor **accepts** (declining or ignoring sets no GA cookies).
+Leave the ID unset and there's no banner and no analytics at all.
+
+- Read at runtime, so the same image works with or without it — no rebuild.
+- The signed-in **dashboard is not tracked** by default; set
+  `GA_TRACK_DASHBOARD=true` to include it. Public pages are tracked (after
+  consent) regardless.
+
 ## Deploying
 
 - `SETUP.md` — Supabase + Google OAuth + the SQL migrations.

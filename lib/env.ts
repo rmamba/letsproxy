@@ -29,3 +29,24 @@ export function siteUrl(): string {
     "http://localhost:3000"
   );
 }
+
+// Google Analytics measurement ID (e.g. G-XXXXXXXXXX). Returns null when
+// unset, so analytics is simply omitted. The value is validated to the GA ID
+// charset, so a stray env value can't inject into the inline gtag script.
+export function gaMeasurementId(): string | null {
+  const id = (
+    process.env.GA_MEASUREMENT_ID ??
+    process.env.NEXT_PUBLIC_GA_ID ??
+    ""
+  ).trim();
+  return /^[A-Za-z0-9_-]+$/.test(id) ? id : null;
+}
+
+// Whether to track the signed-in dashboard too. Default false: only the public
+// pages are tracked unless the operator opts in.
+export function gaTrackDashboard(): boolean {
+  return (
+    process.env.GA_TRACK_DASHBOARD === "true" ||
+    process.env.NEXT_PUBLIC_GA_TRACK_DASHBOARD === "true"
+  );
+}

@@ -6,6 +6,13 @@ export const siteConfig = {
   // shown as "lets-proxy" in mono / route contexts
   handle: "lets-proxy",
 
+  // Open-source project — everything is free; support is optional via GitHub.
+  github: {
+    repo: "rmamba/letsproxy",
+    url: "https://github.com/rmamba/letsproxy",
+    sponsorUrl: "https://github.com/sponsors/rmamba",
+  },
+
   hero: {
     eyebrow: "reverse proxy · automatic TLS · zero yak-shaving",
     headline: "Route any request. Skip the config.",
