@@ -10,6 +10,7 @@ export default async function SettingsPage() {
   } = await supabase.auth.getUser();
 
   let adminUrl = "";
+  let adminConfig = "";
   let hasToken = false;
   let webhookUrl = "";
   let hasWebhookSecret = false;
@@ -25,11 +26,12 @@ export default async function SettingsPage() {
     const { data } = await admin
       .from("caddy_settings")
       .select(
-        "admin_url, auth_header, webhook_url, webhook_secret, api_key_prefix, api_key_created_at",
+        "admin_url, admin_config, auth_header, webhook_url, webhook_secret, api_key_prefix, api_key_created_at",
       )
       .eq("user_id", user!.id)
       .maybeSingle();
     adminUrl = (data?.admin_url as string) ?? "";
+    adminConfig = (data?.admin_config as string) ?? "";
     hasToken = Boolean(data?.auth_header);
     webhookUrl = (data?.webhook_url as string) ?? "";
     hasWebhookSecret = Boolean(data?.webhook_secret);
@@ -59,6 +61,7 @@ export default async function SettingsPage() {
 
       <CaddySettingsForm
         adminUrl={adminUrl}
+        adminConfig={adminConfig}
         hasToken={hasToken}
         webhookUrl={webhookUrl}
         hasWebhookSecret={hasWebhookSecret}

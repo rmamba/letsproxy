@@ -82,6 +82,11 @@ export async function saveCaddySettings(
   const newToken = String(formData.get("auth_header") ?? "").trim();
   const removeToken = formData.get("remove_token") === "on";
 
+  const adminConfig = String(formData.get("admin_config") ?? "").trim();
+  if (adminConfig.length > 20000) {
+    return { error: "Admin config is too large (20 KB max)." };
+  }
+
   let admin;
   try {
     admin = createAdminClient();
@@ -92,6 +97,7 @@ export async function saveCaddySettings(
   const row: Record<string, unknown> = {
     user_id: user.id,
     admin_url: adminUrl || null,
+    admin_config: adminConfig || null,
     updated_at: new Date().toISOString(),
   };
   // Only touch the secret when explicitly setting or removing it.
@@ -123,7 +129,7 @@ export async function pushCaddyConfig(
 
   const { data: settings } = await admin
     .from("caddy_settings")
-    .select("admin_url, auth_header")
+    .select("admin_url, auth_header, admin_config")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -131,7 +137,9 @@ export async function pushCaddyConfig(
     return { error: "Set the Caddy admin URL first, then save." };
   }
 
-  const { caddy: caddyfile } = await buildConfigs(supabase, user.id);
+  const { caddy: caddyfile } = await buildConfigs(supabase, user.id, {
+    adminConfig: (settings.admin_config as string | null) ?? null,
+  });
   const auth = settings.auth_header as string | null;
 
   const endpoint = adminEndpoint(settings.admin_url as string, "/load");
@@ -179,6 +187,7 @@ async function loadConnection(): Promise<
       isAdmin: boolean;
       adminUrl: string;
       auth: string | null;
+      adminConfig: string | null;
     }
 > {
   const { supabase, user } = await requireUser();
@@ -190,7 +199,7 @@ async function loadConnection(): Promise<
   }
   const { data: settings } = await admin
     .from("caddy_settings")
-    .select("admin_url, auth_header")
+    .select("admin_url, auth_header, admin_config")
     .eq("user_id", user.id)
     .maybeSingle();
   if (!settings?.admin_url) {
@@ -202,6 +211,7 @@ async function loadConnection(): Promise<
     isAdmin: isAdminEmail(user.email),
     adminUrl: settings.admin_url as string,
     auth: (settings.auth_header as string | null) ?? null,
+    adminConfig: (settings.admin_config as string | null) ?? null,
   };
 }
 
@@ -361,7 +371,9 @@ export async function diffConfig(
   const conn = await loadConnection();
   if ("error" in conn) return conn.error;
 
-  const { caddy: caddyfile } = await buildConfigs(conn.supabase, conn.userId);
+  const { caddy: caddyfile } = await buildConfigs(conn.supabase, conn.userId, {
+    adminConfig: conn.adminConfig,
+  });
 
   const currentUrl = adminEndpoint(conn.adminUrl, "/config/");
   const adaptUrl = adminEndpoint(conn.adminUrl, "/adapt");
@@ -495,7 +507,7 @@ export async function pushToWebhook(
 
   const { data: settings } = await admin
     .from("caddy_settings")
-    .select("webhook_url, webhook_secret")
+    .select("webhook_url, webhook_secret, admin_config")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -507,7 +519,9 @@ export async function pushToWebhook(
     if (blocked) return { error: blocked };
   }
 
-  const { caddy, nginx } = await buildConfigs(supabase, user.id);
+  const { caddy, nginx } = await buildConfigs(supabase, user.id, {
+    adminConfig: (settings.admin_config as string | null) ?? null,
+  });
   const body = JSON.stringify({
     caddyfile: caddy,
     nginx,

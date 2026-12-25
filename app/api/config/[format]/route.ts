@@ -84,7 +84,7 @@ async function handle(
   const hash = crypto.createHash("sha256").update(key).digest("hex");
   const { data: owner } = await admin
     .from("caddy_settings")
-    .select("user_id")
+    .select("user_id, admin_config")
     .eq("api_key_hash", hash)
     .maybeSingle();
 
@@ -96,7 +96,9 @@ async function handle(
   const keyLimit = rateLimit(`key:${hash}`, KEY_LIMIT, WINDOW_MS);
   if (!keyLimit.ok) return tooMany(keyLimit);
 
-  const configs = await buildConfigs(admin, owner.user_id as string);
+  const configs = await buildConfigs(admin, owner.user_id as string, {
+    adminConfig: (owner.admin_config as string | null) ?? null,
+  });
   const text = format === "caddy" ? configs.caddy : configs.nginx;
 
   const headers: Record<string, string> = {

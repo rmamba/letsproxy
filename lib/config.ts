@@ -18,6 +18,7 @@ export type GeneratedConfigs = { caddy: string; nginx: string };
 export async function buildConfigs(
   client: SupabaseClient,
   userId: string,
+  opts: { adminConfig?: string | null } = {},
 ): Promise<GeneratedConfigs> {
   const [{ data: upstreamData }, { data: websiteData }, { data: templateData }] =
     await Promise.all([
@@ -45,7 +46,13 @@ export async function buildConfigs(
     (templateData ?? []) as { name: string; config: TemplateConfig }[],
   );
 
-  const caddy = renderCaddyfile(upstreams, websites, templates);
+  // Caddy's /load replaces the whole config, so the admin/global block (which
+  // defines the admin endpoint and its allowed origins) must be included in
+  // every push or the remote admin connection drops. Prepend it verbatim — it
+  // must be the first block in the Caddyfile.
+  const adminBlock = (opts.adminConfig ?? "").trim();
+  const caddyBody = renderCaddyfile(upstreams, websites, templates);
+  const caddy = adminBlock ? `${adminBlock}\n\n${caddyBody}` : caddyBody;
   const nginx =
     "# ---- upstreams ----\n\n" +
     renderNginxConfig(upstreams) +

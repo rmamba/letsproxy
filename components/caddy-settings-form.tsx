@@ -97,6 +97,7 @@ function Result({ state }: { state: SettingsState }) {
 
 export function CaddySettingsForm({
   adminUrl,
+  adminConfig,
   hasToken,
   webhookUrl,
   hasWebhookSecret,
@@ -105,6 +106,7 @@ export function CaddySettingsForm({
   siteUrl,
 }: {
   adminUrl: string;
+  adminConfig: string;
   hasToken: boolean;
   webhookUrl: string;
   hasWebhookSecret: boolean;
@@ -193,6 +195,32 @@ export function CaddySettingsForm({
             </label>
             <p className="mt-1 text-xs text-mist/60">
               Stored server-side only; it is never sent back to the browser.
+            </p>
+          </div>
+
+          <div className="border-t border-line pt-4">
+            <label htmlFor="admin_config" className={label}>
+              Admin / global config{" "}
+              <span className="normal-case text-mist/60">(prepended to every push)</span>
+            </label>
+            <textarea
+              id="admin_config"
+              name="admin_config"
+              defaultValue={adminConfig}
+              rows={7}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={`{\n    admin 0.0.0.0:2019 {\n        origins 127.0.0.1 ${siteUrl ? new URL(siteUrl).host : "your-domain"}\n    }\n}`}
+              className={`mt-1.5 ${field} font-mono text-xs leading-relaxed`}
+            />
+            <p className="mt-1.5 text-xs text-mist/60">
+              Caddy&apos;s <span className="font-mono">/load</span> replaces the{" "}
+              <em>entire</em> config. Put your global options block here — with
+              the <span className="font-mono">admin</span> directive and its{" "}
+              <span className="font-mono">origins</span> — so the admin endpoint
+              survives each push instead of resetting and dropping the
+              connection. It&apos;s prepended verbatim as the first block, ahead
+              of the generated sites.
             </p>
           </div>
 
