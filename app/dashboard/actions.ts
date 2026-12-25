@@ -9,8 +9,6 @@ import {
   formatAddress,
   parseImport,
 } from "@/lib/nginx";
-import { assertAddressAllowed } from "@/lib/ssrf";
-import { isAdminEmail } from "@/lib/authz";
 
 export type ActionState = { error?: string; ok?: boolean };
 
@@ -53,7 +51,7 @@ export async function addServer(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { supabase, user } = await requireUser();
+  const { supabase } = await requireUser();
 
   const upstreamId = String(formData.get("upstream_id") ?? "");
   if (!upstreamId) return { error: "Missing upstream." };
@@ -61,11 +59,10 @@ export async function addServer(
   const addr = validateServerAddress(String(formData.get("address") ?? ""));
   if (!addr.ok) return { error: addr.error };
 
-  // Admins may target any address; everyone else is subject to the blocklist.
-  if (!isAdminEmail(user.email)) {
-    const blocked = await assertAddressAllowed(formatAddress(addr.value));
-    if (blocked) return { error: blocked };
-  }
+  // Upstream addresses are written into the user's own Caddy config; the portal
+  // never dials them, so there's no SSRF concern here — any address is allowed.
+  // (IP blocking applies only to URLs the portal itself fetches: the Caddy
+  // admin API and the webhook, in settings.)
 
   const weight = validateWeight(String(formData.get("weight") ?? ""));
   if (!weight.ok) return { error: weight.error };
@@ -109,19 +106,9 @@ export async function importUpstreams(
     return { error: "Nothing to import." };
   }
 
-  // Non-admins: reject upstreams whose server addresses target a blocked range.
-  if (!isAdminEmail(user.email)) {
-    for (let i = valid.length - 1; i >= 0; i--) {
-      for (const address of valid[i].addresses) {
-        const blocked = await assertAddressAllowed(address);
-        if (blocked) {
-          invalid.push({ name: valid[i].name, reason: blocked });
-          valid.splice(i, 1);
-          break;
-        }
-      }
-    }
-  }
+  // Upstream addresses are written into the user's own Caddy config and are
+  // never dialed by the portal, so any address is accepted (no SSRF blocklist
+  // here — that applies only to the Caddy admin API and webhook URLs).
 
   // Load existing names so true duplicates can be skipped. If this query
   // itself errors, the table is almost certainly missing — surface that
