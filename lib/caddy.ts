@@ -202,19 +202,28 @@ function renderSite(
     if (!addrs) {
       lines.push(`        # upstream "${w.backend}" has no servers defined`);
     } else {
+      // Translate the template location's own directives — nothing is inferred
+      // from the website settings here, so the template fully controls this
+      // location. (Upgrade/Connection are dropped: Caddy proxies websockets
+      // natively and streams the upgrade automatically.)
       const sub: string[] = [];
+      const transport: string[] = [];
       for (const raw of tl.lines) {
-        const h = raw.match(/^proxy_set_header\s+(\S+)\s+(.+);$/);
-        const rt = raw.match(/^proxy_read_timeout\s+(\S+);$/);
+        const line = raw.trim();
+        const h = line.match(/^proxy_set_header\s+(\S+)\s+(.+);$/);
+        const rt = line.match(/^proxy_read_timeout\s+([^\s;]+)\s*;?$/);
         if (h && h[1] !== "Upgrade" && h[1] !== "Connection") {
           sub.push(`            header_up ${h[1]} ${caddyHeaderValue(h[2])}`);
         } else if (rt) {
-          sub.push(
-            `            transport http {`,
-            `                read_timeout ${caddyDuration(rt[1])}`,
-            `            }`,
-          );
+          transport.push(`                read_timeout ${caddyDuration(rt[1])}`);
+        } else if (/^proxy_ssl_verify\s+off;?$/.test(line)) {
+          transport.push(`                tls_insecure_skip_verify`);
+        } else if (/^proxy_buffering\s+off;?$/.test(line)) {
+          sub.push(`            flush_interval -1`);
         }
+      }
+      if (transport.length > 0) {
+        sub.push(`            transport http {`, ...transport, `            }`);
       }
       if (sub.length > 0) {
         lines.push(`        reverse_proxy ${addrs} {`, ...sub, "        }");
