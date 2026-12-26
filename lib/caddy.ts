@@ -217,7 +217,13 @@ function renderSite(
         } else if (rt) {
           transport.push(`                read_timeout ${caddyDuration(rt[1])}`);
         } else if (/^proxy_ssl_verify\s+off;?$/.test(line)) {
-          transport.push(`                tls_insecure_skip_verify`);
+          // Only meaningful for a TLS upstream. In Caddy any tls_* option forces
+          // TLS, so emitting this for a plain-HTTP upstream would (wrongly) make
+          // Caddy speak HTTPS and break the connection. Match nginx, where
+          // proxy_ssl_verify is a no-op on http:// upstreams.
+          if (/(^|\s)https:\/\//.test(addrs)) {
+            transport.push(`                tls_insecure_skip_verify`);
+          }
         } else if (/^proxy_buffering\s+off;?$/.test(line)) {
           sub.push(`            flush_interval -1`);
         }
