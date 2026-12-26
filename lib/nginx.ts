@@ -609,9 +609,15 @@ function parseProxyPassLines(
     };
   }
 
+  // The parse regex already excludes whitespace and ';' from the path. Allow
+  // everything else nginx permits (including capture vars like $1, parens,
+  // etc.); only block characters that could break out of the generated line.
   const backendPath = m[2] ?? "";
-  if (backendPath && !/^\/[A-Za-z0-9/_.-]*$/.test(backendPath)) {
-    return { ok: false, error: "invalid proxy_pass path" };
+  if (backendPath && /[{}#]/.test(backendPath)) {
+    return {
+      ok: false,
+      error: `proxy_pass path "${backendPath}" contains an unsupported character ({ } or #).`,
+    };
   }
   return { ok: true, value: { backend, backendPath } };
 }
