@@ -544,7 +544,45 @@ export type WebsiteImportParse = {
   invalid: { name: string; reason: string }[];
 };
 
+// A backend reference that's a literal dial address (host, host:port, IP[:port])
+// rather than a named upstream. nginx allows proxy_pass to target these
+// directly, and the generators dial them as-is.
+const DIRECT_ADDRESS = /^[A-Za-z0-9][A-Za-z0-9.\-_]*(:\d{1,5})?$/;
+function isDirectAddress(host: string): boolean {
+  // Must look like an address, not a bare word: an IP, a dotted host, or a
+  // host:port. A bare single label (e.g. "api") is treated as an upstream name.
+  return DIRECT_ADDRESS.test(host) && (host.includes(":") || host.includes("."));
+}
+
+// Validate an nginx location path for import. Accepts the nginx location forms
+// (prefix, `= exact`, `~`/`~*` regex, `^~` prefix-priority, `@named`) and only
+// rejects characters that could break out of the generated config line.
+export function validateLocationPath(raw: string): ValidationResult<string> {
+  const path = String(raw).trim();
+  if (!path) return { ok: false, error: "Location path is required." };
+  if (path.length > 1024) {
+    return { ok: false, error: `Location path "${path}" is too long.` };
+  }
+  if (/[{};#\n\r]/.test(path)) {
+    return {
+      ok: false,
+      error: `Location path "${path}" contains an unsupported character ({ } ; # or a newline).`,
+    };
+  }
+  const ok =
+    path.startsWith("/") || // prefix
+    /^=\s*\/\S*$/.test(path) || // = /exact
+    /^\^~\s*\/\S*$/.test(path) || // ^~ /prefix
+    /^~\*?\s*\S+$/.test(path) || // ~ regex / ~* regex
+    /^@[A-Za-z0-9_-]+$/.test(path); // @named
+  if (!ok) {
+    return { ok: false, error: `Location path "${path}" is invalid.` };
+  }
+  return { ok: true, value: path };
+}
+
 // Pull {backend, backendPath} out of a raw `proxy_pass http://host/path;` line.
+// The target may be a named upstream OR a direct host/host:port/IP address.
 function parseProxyPassLines(
   lines: unknown,
 ): ValidationResult<{ backend: string; backendPath: string }> {
@@ -557,13 +595,25 @@ function parseProxyPassLines(
   const m = line.match(/^\s*proxy_pass\s+https?:\/\/([^/\s;]+)(\/[^\s;]*)?\s*;?\s*$/);
   if (!m) return { ok: false, error: "unparseable proxy_pass" };
 
-  const backend = validateUpstreamName(m[1]);
-  if (!backend.ok) return { ok: false, error: backend.error };
+  // Prefer a named upstream; otherwise accept a literal address.
+  const named = validateUpstreamName(m[1]);
+  let backend: string;
+  if (named.ok) {
+    backend = named.value;
+  } else if (isDirectAddress(m[1])) {
+    backend = m[1];
+  } else {
+    return {
+      ok: false,
+      error: `proxy_pass target "${m[1]}" isn't a valid upstream name or host:port address.`,
+    };
+  }
+
   const backendPath = m[2] ?? "";
   if (backendPath && !/^\/[A-Za-z0-9/_.-]*$/.test(backendPath)) {
     return { ok: false, error: "invalid proxy_pass path" };
   }
-  return { ok: true, value: { backend: backend.value, backendPath } };
+  return { ok: true, value: { backend, backendPath } };
 }
 
 export function parseWebsiteImport(
@@ -693,8 +743,9 @@ export function parseWebsiteImport(
     let locErr: string | null = null;
     if (entry.locations && typeof entry.locations === "object") {
       for (const [path, lines] of Object.entries(entry.locations)) {
-        if (!/^\/[A-Za-z0-9/_.-]*$/.test(path)) {
-          locErr = `Location path "${path}" is invalid.`;
+        const vp = validateLocationPath(path);
+        if (!vp.ok) {
+          locErr = vp.error;
           break;
         }
         const pp = parseProxyPassLines(lines);

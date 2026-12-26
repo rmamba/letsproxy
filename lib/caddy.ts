@@ -66,10 +66,49 @@ function resolveAddresses(
   w: Website,
   upstreams: UpstreamMap,
 ): string | null {
-  const up = upstreams.get(backend);
-  if (!up || up.servers.length === 0) return null;
   const scheme = w.proxy_pass_https ? "https://" : "";
-  return up.servers.map((s) => scheme + s.address).join(" ");
+  const up = upstreams.get(backend);
+  if (up) {
+    if (up.servers.length === 0) return null; // named upstream with no servers
+    return up.servers.map((s) => scheme + s.address).join(" ");
+  }
+  // Not a known upstream name: an imported extra location may point directly at
+  // a host:port / IP. Dial it literally if it looks like an address (a bare
+  // word is treated as a missing upstream, not an address).
+  if (/^[A-Za-z0-9][A-Za-z0-9.\-_]*(:\d{1,5})?$/.test(backend) && /[.:]/.test(backend)) {
+    return scheme + backend;
+  }
+  return null;
+}
+
+// Translate an nginx location path into a Caddy matcher. Returns the matcher
+// token to use after handle/handle_path, an optional named-matcher line to
+// emit first (for regex), and whether handle_path's prefix strip applies.
+// Returns null for forms with no Caddy equivalent (nginx @named locations).
+function caddyMatcher(
+  rawPath: string,
+  seq: number,
+): { token: string; named?: string; canStrip: boolean } | null {
+  const path = rawPath.trim();
+  if (path.startsWith("@")) return null; // nginx internal named location
+
+  let m = path.match(/^=\s*(\/\S*)$/); // = /exact
+  if (m) return { token: m[1], canStrip: false };
+
+  m = path.match(/^\^~\s*(\/\S*)$/); // ^~ /prefix
+  if (m) return { token: m[1].endsWith("*") ? m[1] : m[1] + "*", canStrip: true };
+
+  m = path.match(/^~(\*?)\s*(\S+)$/); // ~ regex  /  ~* regex (case-insensitive)
+  if (m) {
+    const pattern = (m[1] === "*" ? "(?i)" : "") + m[2];
+    const name = `@loc${seq}`;
+    return { token: name, named: `${name} path_regexp ${pattern}`, canStrip: false };
+  }
+
+  if (path.startsWith("/")) {
+    return { token: path.endsWith("*") ? path : path + "*", canStrip: true };
+  }
+  return null;
 }
 
 function renderReverseProxy(
@@ -186,12 +225,23 @@ function renderSite(
     lines.push("    }");
   }
 
-  // Website structured extra locations.
+  // Website structured extra locations. nginx location paths can be prefixes,
+  // exact (`= /x`), regex (`~`/`~*`) or named (`@x`); translate each to the
+  // equivalent Caddy matcher.
+  let matcherSeq = 0;
   for (const loc of w.extra_locations ?? []) {
-    const matcher = `${loc.path}${loc.path.endsWith("*") ? "" : "*"}`;
-    const stripPrefix = loc.backendPath === "/";
+    const m = caddyMatcher(loc.path, matcherSeq);
+    if (!m) {
+      lines.push(`    # location "${loc.path}" has no Caddy equivalent — skipped`);
+      continue;
+    }
+    if (m.named) {
+      matcherSeq++;
+      lines.push(`    ${m.named}`);
+    }
+    const stripPrefix = m.canStrip && loc.backendPath === "/";
     const directive = stripPrefix ? "handle_path" : "handle";
-    lines.push(`    ${directive} ${matcher} {`);
+    lines.push(`    ${directive} ${m.token} {`);
     if (!stripPrefix && loc.backendPath && loc.backendPath !== "") {
       lines.push(`        # nginx proxied to path ${loc.backendPath} — verify rewrite if needed`);
     }
