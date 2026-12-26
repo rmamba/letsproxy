@@ -6,9 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions map to the `rmamba/letsproxy` image tags on Docker Hub.
 
-## [Unreleased]
+## [2026.1226.0244]
 
-_Nothing yet._
+### Added
+
+- **n8n webhook flow** for pushing config to an internal-network Caddy. It
+  verifies the `X-LetsProxy-Signature` HMAC and `POST`s the Caddyfile to the
+  Caddy admin API. Importable in n8n via URL (`/api/n8n/caddy-webhook`), which
+  always serves the latest version; secret and Caddy URL are filled in after
+  import. A link to it is shown in Settings → Webhook.
 
 ## [2026.1225.1758] — 2026-12-25
 

@@ -267,6 +267,15 @@ export function CaddySettingsForm({
           <span className="font-mono">X-LetsProxy-Signature: sha256=…</span>.
         </p>
 
+        <p className="mt-3 rounded-lg border border-line bg-ink-3/40 px-4 py-2.5 text-xs text-mist">
+          <span className="text-paper">Have an internal Caddy?</span> Import our
+          ready-made n8n flow (it verifies the signature and pushes to your
+          Caddy admin API), then set your Caddy URL + secret in it. In n8n:{" "}
+          <span className="text-paper">Workflows → Import from URL</span> →
+          <br />
+          <span className="font-mono break-all text-amber">{apiBase}/api/n8n/caddy-webhook</span>
+        </p>
+
         <form action={webhookSaveAction} className="mt-4 space-y-4">
           <div>
             <label htmlFor="webhook_url" className={label}>
