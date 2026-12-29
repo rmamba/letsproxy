@@ -140,7 +140,7 @@ export function WebsitesList({ websites }: { websites: Row[] }) {
         <FilterTab label="All" count={websites.length} active={filter === "all"} onClick={() => changeFilter("all")} />
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-line">
+      <div className="overflow-x-auto rounded-xl border border-line bg-ink-2">
         <table className="w-full min-w-[640px] border-collapse text-left">
           <thead>
             <tr className="border-b border-line bg-ink-2/50 text-[11px] uppercase tracking-[0.12em] text-mist">
