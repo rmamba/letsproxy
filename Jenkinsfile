@@ -77,9 +77,7 @@ pipeline {
         }
         stage('Push to production') {
             steps {
-                sh '''
-                    $REDEPLOY_FILE
-                '''
+                sh "echo $REDEPLOY_FILE > redeploy.sh && chmod +x redeploy.sh && ./redeploy.sh && rm redeploy.sh"
             }
         }
         stage('E2E Test (production)') {
