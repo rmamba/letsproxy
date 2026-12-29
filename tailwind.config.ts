@@ -5,15 +5,15 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "var(--ink)",
-        "ink-2": "var(--ink-2)",
-        "ink-3": "var(--ink-3)",
-        line: "var(--line)",
-        mist: "var(--mist)",
-        paper: "var(--paper)",
-        amber: "var(--amber)",
-        "amber-soft": "var(--amber-soft)",
-        teal: "var(--teal)",
+        ink: "rgb(var(--ink) / <alpha-value>)",
+        "ink-2": "rgb(var(--ink-2) / <alpha-value>)",
+        "ink-3": "rgb(var(--ink-3) / <alpha-value>)",
+        line: "rgb(var(--line) / <alpha-value>)",
+        mist: "rgb(var(--mist) / <alpha-value>)",
+        paper: "rgb(var(--paper) / <alpha-value>)",
+        amber: "rgb(var(--amber) / <alpha-value>)",
+        "amber-soft": "rgb(var(--amber-soft) / <alpha-value>)",
+        teal: "rgb(var(--teal) / <alpha-value>)",
       },
       fontFamily: {
         display: ["var(--font-display)", "ui-sans-serif", "system-ui"],

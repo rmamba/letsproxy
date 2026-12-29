@@ -7,7 +7,6 @@ pipeline {
             versionNumberString: "${params.gitLabel}",
             worstResultForIncrement: 'SUCCESS'
         ])
-        REDEPLOY_FILE = credentials('letsproxy-racher-redeploy')
     }
 
     stages {
@@ -77,10 +76,9 @@ pipeline {
         }
         stage('Push to production') {
             steps {
-                sh "cp $REDEPLOY_FILE redeploy.sh"
-                sh "chmod +x redeploy.sh"
-                sh "./redeploy.sh"
-                sh "rm redeploy.sh"
+                withCredentials([file(credentialsId: 'letsproxy-racher-redeploy', variable: 'REDEPLOY_FILE')]) {
+                    sh 'bash "$REDEPLOY_FILE"'
+                }
             }
         }
         stage('E2E Test (production)') {

@@ -3,16 +3,20 @@
 @tailwind utilities;
 
 :root {
-  /* Cold infrastructure, warm signal */
-  --ink: #08131a;
-  --ink-2: #0c1b24;
-  --ink-3: #0f2430;
-  --line: #17303b;
-  --mist: #8aa0ab;
-  --paper: #e9f2f2;
-  --amber: #ffb020;
-  --amber-soft: #ffd584;
-  --teal: #4fd1c5;
+  /* Cold infrastructure, warm signal.
+     Stored as space-separated RGB channels so Tailwind's opacity modifiers
+     (e.g. border-line/60) work — a bare hex var can't take an alpha and
+     Tailwind silently drops the utility, leaving borders white. Use these as
+     rgb(var(--x)) in raw CSS. */
+  --ink: 8 19 26;
+  --ink-2: 12 27 36;
+  --ink-3: 15 36 48;
+  --line: 23 48 59;
+  --mist: 138 160 171;
+  --paper: 233 242 242;
+  --amber: 255 176 32;
+  --amber-soft: 255 213 132;
+  --teal: 79 209 197;
 
   /* Font stacks (families registered by the @fontsource imports in layout.tsx) */
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -27,8 +31,8 @@
   }
 
   body {
-    background-color: var(--ink);
-    color: var(--paper);
+    background-color: rgb(var(--ink));
+    color: rgb(var(--paper));
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   }
 
@@ -40,8 +44,8 @@
     z-index: 0;
     pointer-events: none;
     background-image:
-      linear-gradient(to right, var(--line) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+      linear-gradient(to right, rgb(var(--line)) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(var(--line)) 1px, transparent 1px);
     background-size: 72px 72px;
     opacity: 0.25;
     -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 0%, transparent 75%);
@@ -49,12 +53,12 @@
   }
 
   ::selection {
-    background: var(--amber);
-    color: var(--ink);
+    background: rgb(var(--amber));
+    color: rgb(var(--ink));
   }
 
   :focus-visible {
-    outline: 2px solid var(--amber);
+    outline: 2px solid rgb(var(--amber));
     outline-offset: 3px;
     border-radius: 4px;
   }
@@ -95,11 +99,11 @@
   40%,
   100% {
     box-shadow: 0 0 0 0 rgba(255, 176, 32, 0);
-    border-color: var(--line);
+    border-color: rgb(var(--line));
   }
   50% {
     box-shadow: 0 0 22px 2px rgba(255, 176, 32, 0.45);
-    border-color: var(--amber);
+    border-color: rgb(var(--amber));
   }
 }
 
