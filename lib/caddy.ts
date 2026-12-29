@@ -193,11 +193,18 @@ function renderSite(
   );
   if (size) lines.push("    request_body {", `        max_size ${size}`, "    }");
 
+  // Whether any `handle` blocks are emitted. If so, the catch-all reverse_proxy
+  // must itself be wrapped in `handle { }` — mixing a bare reverse_proxy with
+  // handle blocks gives Caddy ambiguous routing (the catch-all can shadow the
+  // specific handles, breaking e.g. an app's /rest/push websocket).
+  let hasHandles = false;
+
   // Template raw extra locations -> handle blocks (headers translated).
   const websitePaths = new Set((w.extra_locations ?? []).map((l) => l.path));
   for (const tl of template?.extraLocations ?? []) {
     if (websitePaths.has(tl.path)) continue;
     const addrs = resolveAddresses(w.backend, w, upstreams);
+    hasHandles = true;
     lines.push(`    handle ${tl.path}* {`);
     if (!addrs) {
       lines.push(`        # upstream "${w.backend}" has no servers defined`);
@@ -254,6 +261,7 @@ function renderSite(
       matcherSeq++;
       lines.push(`    ${m.named}`);
     }
+    hasHandles = true;
     const stripPrefix = m.canStrip && loc.backendPath === "/";
     const directive = stripPrefix ? "handle_path" : "handle";
     lines.push(`    ${directive} ${m.token} {`);
@@ -266,8 +274,15 @@ function renderSite(
     lines.push("    }");
   }
 
-  // catch-all "/"
-  lines.push(...renderReverseProxy(w.backend, w, upstreams, template, headers, "    "));
+  // catch-all "/". When handle blocks exist, wrap it in `handle { }` so every
+  // route is a handle (no bare-directive/handle mixing).
+  if (hasHandles) {
+    lines.push("    handle {");
+    lines.push(...renderReverseProxy(w.backend, w, upstreams, template, headers, "        "));
+    lines.push("    }");
+  } else {
+    lines.push(...renderReverseProxy(w.backend, w, upstreams, template, headers, "    "));
+  }
   lines.push("}");
 
   return lines.join("\n");
