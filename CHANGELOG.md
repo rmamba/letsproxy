@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions map to the `rmamba/letsproxy` image tags on Docker Hub.
 
+## [2026.1229.0906]
+
+- **fix various parsing bugs** to correctly generate configuration
+- **added funding** info for donations
+- **fixed color bug** on the main table showing websites
+
 ## [2026.1226.0244]
 
 ### Added
@@ -68,5 +74,6 @@ First public release.
 
 - Upstreams can only be deleted when no website references them.
 
-[Unreleased]: https://github.com/rmamba/letsproxy/compare/2026.1225.1758...HEAD
+[Unreleased]: https://github.com/rmamba/letsproxy/compare/2026.1229.0906...HEAD
+[2026.1226.0244]: https://github.com/rmamba/letsproxy/releases/tag/2026.1226.0244
 [2026.1225.1758]: https://github.com/rmamba/letsproxy/releases/tag/2026.1225.1758
