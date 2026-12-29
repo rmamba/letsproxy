@@ -77,7 +77,7 @@ pipeline {
         }
         stage('Push to production') {
             steps {
-                writeFile file: 'redeploy.sh', text: env.REDEPLOY_FILE
+                sh "cp $REDEPLOY_FILE redeploy.sh"
                 sh "chmod +x redeploy.sh"
                 sh "./redeploy.sh"
                 sh "rm redeploy.sh"
