@@ -1,7 +1,9 @@
 import { siteConfig } from "@/lib/site-config";
 
 const toneClass: Record<string, string> = {
+  host: "text-amber",
   cmd: "text-paper",
+  dim: "text-mist",
   ok: "text-teal",
 };
 
@@ -18,7 +20,7 @@ export function CodePeek() {
               <span className="h-2.5 w-2.5 rounded-full bg-line" />
               <span className="h-2.5 w-2.5 rounded-full bg-line" />
               <span className="h-2.5 w-2.5 rounded-full bg-line" />
-              <span className="ml-3 font-mono text-[11px] text-mist">terminal</span>
+              <span className="ml-3 font-mono text-[11px] text-mist">Caddyfile · generated</span>
             </div>
             <pre className="overflow-x-auto p-5 font-mono text-[13px] leading-relaxed">
               {lines.map((l, i) => (

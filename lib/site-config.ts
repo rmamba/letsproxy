@@ -35,8 +35,8 @@ export const siteConfig = {
       body: "Certificates are issued and renewed for you. Every route is HTTPS, always current, nothing to remember.",
     },
     {
-      title: "One-line routing",
-      body: "Map a hostname to an upstream with a single command. Changes propagate in seconds, not deploys.",
+      title: "Route from the dashboard",
+      body: "Add a hostname and point it at an upstream in the dashboard. Let's Proxy generates the config and pushes it to your server in seconds, not deploys.",
     },
     {
       title: "Health-aware",
@@ -44,14 +44,15 @@ export const siteConfig = {
     },
   ],
 
-  // A concrete "show, don't tell" snippet
+  // A concrete "show, don't tell" snippet: the real config Let's Proxy
+  // generates from what you define in the dashboard.
   snippet: {
-    caption: "One command to put a service behind a proxied, TLS-terminated hostname.",
+    caption:
+      "Define a site in the dashboard — Let's Proxy generates the config and pushes it to Caddy, with TLS handled automatically.",
     lines: [
-      { text: "$ lets-proxy add api.acme.dev --upstream 10.0.0.4:8080", tone: "cmd" },
-      { text: "→ route created", tone: "ok" },
-      { text: "→ certificate issued for api.acme.dev", tone: "ok" },
-      { text: "→ live in 4s", tone: "ok" },
+      { text: "api.acme.dev {", tone: "host" },
+      { text: "    reverse_proxy 10.0.0.4:8080", tone: "cmd" },
+      { text: "}", tone: "dim" },
     ],
   },
 
@@ -68,7 +69,7 @@ export const siteConfig = {
         links: [
           { label: "Docs", href: "/docs" },
           { label: "Pricing", href: "/pricing" },
-          { label: "Status", href: "/status" },
+          { label: "GitHub", href: "https://github.com/rmamba/letsproxy", external: true },
         ],
       },
       {
